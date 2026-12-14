@@ -1,0 +1,21 @@
+# Voice Cloner for Windows
+
+## Setup
+1. Install **Python 3.11.9** from python.org (Windows installer, 64-bit). Tick "Add python.exe to PATH".
+2. Double-click `install.bat`. It sets up two environments: `venv` for the app and Chatterbox, and `venv_omni` for OmniVoice. This takes 10-20 minutes the first time, and it's safe to run again.
+3. Double-click `run.bat`. The app opens in your browser.
+
+## Use
+1. **Capture your voice:** choose English or Cymraeg, read the statement, and save. Record both if you want both languages in your own accent.
+2. **Speak:** pick the voice, model, language and text, then Generate. Results go in `outputs\`.
+
+The first OmniVoice generate downloads the model (a few GB) and loads it in the background, so expect a wait. After that it's quick.
+
+## Models
+- **OmniVoice:** Welsh, Irish, Breton, Cornish, Manx and 600+ languages. It uses your statement's transcript for a closer match.
+- **Chatterbox / Turbo / Multilingual:** expressive English (Turbo is faster), plus 23 languages in Multilingual.
+
+## Tips
+- 20-40 s of clean speech is ideal. Avoid echo, music and TV.
+- Read the way you want it to sound.
+- In Chatterbox, set a Seed to repeat a take you like.

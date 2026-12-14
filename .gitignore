@@ -3,3 +3,10 @@ DerivedData/
 build/
 .DS_Store
 .swiftpm/
+
+# Windows app
+windows/venv/
+windows/venv_omni/
+windows/voices/
+windows/outputs/
+__pycache__/

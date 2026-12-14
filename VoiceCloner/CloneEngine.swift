@@ -1,8 +1,72 @@
 import Foundation
 import AudioCommon
 import ChatterboxTTS
+import OmniVoiceTTS
 
-/// Holds the Chatterbox model (downloaded once, ~1.5 GB) and runs voice cloning on-device.
+/// The two on-device voice cloning models the app can use.
+enum EngineKind: String, CaseIterable, Identifiable {
+    case omnivoice
+    case chatterbox
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .omnivoice: return "OmniVoice: Welsh and 600+ languages"
+        case .chatterbox: return "Chatterbox: expressive English"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .omnivoice: return "OmniVoice"
+        case .chatterbox: return "Chatterbox"
+        }
+    }
+
+    var downloadSize: String {
+        switch self {
+        case .omnivoice: return "about 2 GB"
+        case .chatterbox: return "about 1.5 GB"
+        }
+    }
+
+    var languages: [Language] {
+        switch self {
+        case .omnivoice: return Language.omnivoice
+        case .chatterbox: return Language.chatterbox
+        }
+    }
+}
+
+struct Language: Identifiable, Hashable {
+    let code: String
+    let name: String
+    var id: String { code }
+
+    /// Celtic languages first, then every other OmniVoice language A–Z.
+    static let omnivoice: [Language] = {
+        struct Row: Decodable { let id: String; let name: String }
+        guard let url = Bundle.main.url(forResource: "omnivoice_languages", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let rows = try? JSONDecoder().decode([Row].self, from: data)
+        else { return [Language(code: "cy", name: "Welsh"), Language(code: "en", name: "English")] }
+        let all = rows.map { Language(code: $0.id, name: $0.name) }
+        let pinned = ["cy", "en", "ga", "br", "kw", "gv"]
+        let top = pinned.compactMap { code in all.first { $0.code == code } }
+        return top + all.filter { !pinned.contains($0.code) }.sorted { $0.name < $1.name }
+    }()
+
+    static let chatterbox: [Language] = {
+        let names = Locale(identifier: "en_GB")
+        let all = MTLTokenizer.supportedLanguages.map { code in
+            Language(code: code, name: names.localizedString(forLanguageCode: code) ?? code)
+        }
+        return all.filter { $0.code == "en" } + all.filter { $0.code != "en" }.sorted { $0.name < $1.name }
+    }()
+}
+
+/// Loads one model at a time (each needs a few GB of memory) and runs cloning on-device.
 @MainActor
 final class CloneEngine: ObservableObject {
     enum State: Equatable {
@@ -14,25 +78,11 @@ final class CloneEngine: ObservableObject {
     }
 
     @Published var state: State = .notLoaded
+    @Published private(set) var loadedKind: EngineKind?
 
-    /// iPhones with 8 GB+ of memory (15 Pro, 16, 17 series) are needed for this model.
+    /// iPhones with 8 GB+ of memory (15 Pro, 16, 17 series) are needed for these models.
     let deviceMemoryGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
     var deviceLikelyTooSmall: Bool { deviceMemoryGB < 7.0 }
-
-    struct Language: Identifiable {
-        let code: String
-        let name: String
-        var id: String { code }
-    }
-
-    static let languages: [Language] = {
-        let names = Locale(identifier: "en_GB")
-        let all = MTLTokenizer.supportedLanguages.map { code in
-            Language(code: code, name: names.localizedString(forLanguageCode: code) ?? code)
-        }
-        // English first, then the rest alphabetically.
-        return all.filter { $0.code == "en" } + all.filter { $0.code != "en" }.sorted { $0.name < $1.name }
-    }()
 
     private var box: ModelBox?
 
@@ -43,50 +93,78 @@ final class CloneEngine: ObservableObject {
         }
     }
 
-    func load() async {
-        if box != nil { state = .ready; return }
+    func isReady(_ kind: EngineKind) -> Bool {
+        loadedKind == kind && box != nil
+    }
+
+    func load(_ kind: EngineKind) async {
+        if isReady(kind) { state = .ready; return }
+        box = nil              // free the other model's memory first
+        loadedKind = nil
         state = .loading(progress: 0, message: "Getting ready…")
+        let progress: (Double, String) -> Void = { p, msg in
+            Task { @MainActor in self.state = .loading(progress: p, message: msg) }
+        }
         do {
-            let model = try await ChatterboxTTSModel.fromPretrained(progressHandler: { p, msg in
-                Task { @MainActor in self.state = .loading(progress: p, message: msg) }
-            })
-            box = ModelBox(model: model)
+            switch kind {
+            case .chatterbox:
+                let m = try await ChatterboxTTSModel.fromPretrained(progressHandler: progress)
+                box = ModelBox(chatterbox: m)
+            case .omnivoice:
+                let m = try await OmniVoiceTTSModel.fromPretrained(progressHandler: progress)
+                box = ModelBox(omnivoice: m)
+            }
+            loadedKind = kind
             state = .ready
         } catch {
-            state = .failed("Couldn't load the voice model: \(error.localizedDescription)")
+            state = .failed("Couldn't load \(kind.shortTitle): \(error.localizedDescription)")
         }
     }
 
     struct Settings: Sendable {
         var language = "en"
+        // Chatterbox
         var expressiveness: Float = 0.5
         var pacing: Float = 0.5
         var variation: Float = 0.8
+        // OmniVoice: more steps = slightly better, slower
+        var qualitySteps = 16
     }
 
-    /// Speaks `text` in the voice from `referenceURL`, writing a 24 kHz WAV to `outputURL`.
-    func generate(text: String, referenceURL: URL, settings: Settings, outputURL: URL) async throws -> Double {
-        if box == nil { await load() }
-        guard let box else { throw CloneError.notReady }
+    /// Speaks `text` in `voice`, writing a 24 kHz WAV to `outputURL`. Returns seconds of audio.
+    func generate(kind: EngineKind, text: String, voice: Voice, settings: Settings, outputURL: URL) async throws -> Double {
+        if !isReady(kind) { await load(kind) }
+        guard isReady(kind), let box else { throw CloneError.notReady }
 
         let chunks = Self.splitIntoChunks(text)
         guard !chunks.isEmpty else { throw CloneError.noText }
-        let reference = try AudioFileLoader.load(url: referenceURL, targetSampleRate: 24000)
-        let gap = [Float](repeating: 0, count: 24000 * 18 / 100)   // 0.18 s between sentences
+        let reference = try AudioFileLoader.load(url: voice.url, targetSampleRate: 24000)
+        let refURL = voice.url
+        let refText = voice.transcript
+        let gap = [Float](repeating: 0, count: 24000 * 18 / 100)   // 0.18 s between parts
 
         var audio: [Float] = []
         for (i, chunk) in chunks.enumerated() {
             state = .generating(part: i + 1, of: chunks.count)
-            let piece = try await Task.detached(priority: .userInitiated) {
-                try box.model.clone(
-                    referenceSamples: reference,
-                    sampleRate: 24000,
-                    text: chunk,
-                    languageId: settings.language,
-                    exaggeration: settings.expressiveness,
-                    temperature: settings.variation,
-                    cfgWeight: settings.pacing
-                )
+            let piece = try await Task.detached(priority: .userInitiated) { () throws -> [Float] in
+                if let m = box.chatterbox {
+                    return try m.clone(
+                        referenceSamples: reference,
+                        sampleRate: 24000,
+                        text: chunk,
+                        languageId: settings.language,
+                        exaggeration: settings.expressiveness,
+                        temperature: settings.variation,
+                        cfgWeight: settings.pacing)
+                } else if let m = box.omnivoice {
+                    return try m.generate(
+                        text: chunk,
+                        referenceAudio: refURL,
+                        referenceText: refText,
+                        language: settings.language,
+                        numSteps: settings.qualitySteps)
+                }
+                throw CloneError.notReady
             }.value
             if !audio.isEmpty { audio += gap }
             audio += piece
@@ -144,8 +222,10 @@ enum CloneError: LocalizedError {
     }
 }
 
-/// Lets the (non-Sendable) model be used from a background task. Only one generation runs at a time.
+/// Lets the (non-Sendable) models be used from a background task. Only one generation runs at a time.
 final class ModelBox: @unchecked Sendable {
-    let model: ChatterboxTTSModel
-    init(model: ChatterboxTTSModel) { self.model = model }
+    let chatterbox: ChatterboxTTSModel?
+    let omnivoice: OmniVoiceTTSModel?
+    init(chatterbox: ChatterboxTTSModel) { self.chatterbox = chatterbox; self.omnivoice = nil }
+    init(omnivoice: OmniVoiceTTSModel) { self.omnivoice = omnivoice; self.chatterbox = nil }
 }

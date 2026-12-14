@@ -4,7 +4,17 @@ import AudioCommon
 struct Voice: Identifiable, Hashable {
     let name: String
     let url: URL
+    /// What was said in the recording (helps OmniVoice). nil if unknown.
+    var transcript: String?
+    /// Language the recording was spoken in, e.g. "en" or "cy".
+    var language: String
     var id: String { name }
+}
+
+/// Saved next to each voice's WAV as <name>.json
+private struct VoiceInfo: Codable {
+    var transcript: String?
+    var language: String
 }
 
 struct Clip: Identifiable, Hashable {
@@ -49,7 +59,12 @@ final class VoiceStore: ObservableObject {
         let fm = FileManager.default
         voices = ((try? fm.contentsOfDirectory(at: voicesDir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension.lowercased() == "wav" }
-            .map { Voice(name: $0.deletingPathExtension().lastPathComponent, url: $0) }
+            .map { url -> Voice in
+                let infoURL = url.deletingPathExtension().appendingPathExtension("json")
+                let info = (try? Data(contentsOf: infoURL)).flatMap { try? JSONDecoder().decode(VoiceInfo.self, from: $0) }
+                return Voice(name: url.deletingPathExtension().lastPathComponent, url: url,
+                             transcript: info?.transcript, language: info?.language ?? "en")
+            }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         clips = ((try? fm.contentsOfDirectory(at: clipsDir, includingPropertiesForKeys: [.creationDateKey])) ?? [])
             .filter { $0.pathExtension.lowercased() == "wav" }
@@ -70,25 +85,29 @@ final class VoiceStore: ObservableObject {
     /// Converts any recording (wav, m4a, mp3...) into a clean 24 kHz reference clip.
     /// Returns the length in seconds that was kept.
     @discardableResult
-    func saveVoice(from source: URL, name: String) throws -> Double {
+    func saveVoice(from source: URL, name: String, transcript: String?, language: String) throws -> Double {
         var samples = try AudioFileLoader.load(url: source, targetSampleRate: Self.sampleRate)
         samples = Self.trimSilence(samples, sampleRate: Self.sampleRate)
         let seconds = Double(samples.count) / Double(Self.sampleRate)
         if seconds < 5 { throw VoiceError.tooShort(seconds) }
-        // Longer than 30 s doesn't improve the clone and slows it down.
-        samples = Array(samples.prefix(30 * Self.sampleRate))
+        // Keep up to 45 s: enough for the whole statement, so it still matches its transcript.
+        samples = Array(samples.prefix(45 * Self.sampleRate))
         let peak = samples.map { abs($0) }.max() ?? 1
         if peak > 0 { samples = samples.map { $0 * (0.95 / peak) } }
 
         let url = voicesDir.appendingPathComponent(Self.cleanName(name) + ".wav")
         try? FileManager.default.removeItem(at: url)
         try WAVWriter.write(samples: samples, sampleRate: Self.sampleRate, to: url)
+        // A clip cut short no longer matches the full statement, so drop the transcript then.
+        let info = VoiceInfo(transcript: seconds > 45 ? nil : transcript, language: language)
+        try JSONEncoder().encode(info).write(to: url.deletingPathExtension().appendingPathExtension("json"))
         refresh()
-        return min(seconds, 30)
+        return min(seconds, 45)
     }
 
     func delete(_ voice: Voice) {
         try? FileManager.default.removeItem(at: voice.url)
+        try? FileManager.default.removeItem(at: voice.url.deletingPathExtension().appendingPathExtension("json"))
         refresh()
     }
 

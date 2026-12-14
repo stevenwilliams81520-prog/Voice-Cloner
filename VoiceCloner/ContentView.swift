@@ -23,31 +23,29 @@ struct CaptureView: View {
     @EnvironmentObject var voices: VoiceStore
     @EnvironmentObject var player: Player
     @StateObject private var recorder = Recorder()
+    @State private var statement: Statement = .english
     @State private var name = "Steven"
+    @State private var importedIsStatement = true
     @State private var message: String?
     @State private var importing = false
-
-    static let script = """
-    Hello, my name is Steven, and this is a recording of my natural speaking voice. \
-    I'm reading this short statement so the app can learn how I sound. \
-    On a quiet Thursday morning, the fox jumped over a crooked fence, chased a yellow butterfly across the field, \
-    and vanished behind the old stone church. Would you believe it? Six thick thistle sticks, a bowl of warm porridge, \
-    and a cheerful voice on the phone. I usually speak at an easy, steady pace, sometimes a little faster when I'm excited, \
-    and quieter when I'm thinking things through. Thanks for listening, and have a brilliant day.
-    """
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text(Self.script)
+                    Picker("Statement", selection: $statement) {
+                        ForEach(Statement.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(statement.text)
                         .font(.title3)
                         .lineSpacing(4)
                         .textSelection(.enabled)
                 } header: {
                     Text("Read this out loud")
                 } footer: {
-                    Text("Quiet room, normal voice, phone about a hand's width from your mouth. 15–30 seconds is ideal.")
+                    Text("Quiet room, normal voice, phone about a hand's width from your mouth. Read it all the way through. "
+                         + "Record the Cymraeg statement too if you want to speak Welsh in your own voice without an English accent.")
                 }
 
                 Section {
@@ -82,14 +80,20 @@ struct CaptureView: View {
                                   systemImage: player.playingURL == rec ? "stop.circle" : "play.circle")
                         }
                         TextField("Voice name", text: $name)
-                        Button("Save this voice") { save(rec) }
+                        Button("Save this voice") { save(rec, transcript: statement.text) }
                             .bold()
                     }
+                }
+
+                Section {
+                    Toggle("The recording is the statement above", isOn: $importedIsStatement)
                     Button {
                         importing = true
                     } label: {
-                        Label("Use a recording from Files instead", systemImage: "folder")
+                        Label("Use a recording from Files", systemImage: "folder")
                     }
+                } footer: {
+                    Text("For example, a recording made with the Windows version. Leave the switch on if it's you reading the statement shown above.")
                 }
 
                 if let message {
@@ -100,7 +104,11 @@ struct CaptureView: View {
                     Section("Saved voices") {
                         ForEach(voices.voices) { v in
                             HStack {
-                                Text(v.name)
+                                VStack(alignment: .leading) {
+                                    Text(v.name)
+                                    Text(v.language == "cy" ? "Cymraeg" : (v.language == "en" ? "English" : v.language))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Spacer()
                                 Button {
                                     player.toggle(v.url)
@@ -118,6 +126,11 @@ struct CaptureView: View {
                 }
             }
             .navigationTitle("My Voice")
+            .onChange(of: statement) { _, new in
+                // Suggest a matching name, e.g. "Steven" / "Steven Cymraeg"
+                if new == .welsh, !name.hasSuffix("Cymraeg") { name += " Cymraeg" }
+                if new == .english, name.hasSuffix(" Cymraeg") { name = String(name.dropLast(8)) }
+            }
             .alert("Microphone access is off", isPresented: $recorder.permissionDenied) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -127,17 +140,19 @@ struct CaptureView: View {
                 guard case .success(let url) = result else { return }
                 let ok = url.startAccessingSecurityScopedResource()
                 defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                save(url)
+                save(url, transcript: importedIsStatement ? statement.text : nil)
             }
         }
     }
 
-    private func save(_ url: URL) {
+    private func save(_ url: URL, transcript: String?) {
         do {
-            let secs = try voices.saveVoice(from: url, name: name)
+            let secs = try voices.saveVoice(from: url, name: name, transcript: transcript,
+                                            language: statement.rawValue)
             let n = VoiceStore.cleanName(name)
-            message = String(format: "Saved \"%@\" (%.0f seconds). Go to the Speak tab to try it.", n, secs)
-            if secs < 10 { message! += " A longer clip (15–30 s) usually sounds closer to you." }
+            var text = String(format: "Saved \"%@\" (%.0f seconds). Go to the Speak tab to try it.", n, secs)
+            if secs < 10 { text += " A longer clip (20–40 s) usually sounds closer to you." }
+            message = text
         } catch {
             message = error.localizedDescription
         }
@@ -150,6 +165,7 @@ struct SpeakView: View {
     @EnvironmentObject var voices: VoiceStore
     @EnvironmentObject var engine: CloneEngine
     @EnvironmentObject var player: Player
+    @AppStorage("engine") private var kindRaw = EngineKind.omnivoice.rawValue
     @State private var voiceName: String?
     @State private var text = ""
     @State private var settings = CloneEngine.Settings()
@@ -157,9 +173,23 @@ struct SpeakView: View {
     @State private var info: String?
     @FocusState private var typing: Bool
 
+    private var kind: EngineKind { EngineKind(rawValue: kindRaw) ?? .omnivoice }
+    private var voice: Voice? { voices.voices.first { $0.name == voiceName } }
+
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Model", selection: $kindRaw) {
+                        ForEach(EngineKind.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    .disabled(engine.isBusy)
+                } header: {
+                    Text("Model")
+                }
+
                 modelSection
 
                 Section("Voice") {
@@ -170,6 +200,10 @@ struct SpeakView: View {
                         Picker("Voice", selection: $voiceName) {
                             ForEach(voices.voices) { Text($0.name).tag(Optional($0.name)) }
                         }
+                        Picker("Language", selection: $settings.language) {
+                            ForEach(kind.languages) { Text($0.name).tag($0.code) }
+                        }
+                        if let accentNote { Text(accentNote).font(.footnote).foregroundStyle(.secondary) }
                     }
                 }
 
@@ -180,16 +214,23 @@ struct SpeakView: View {
                 }
 
                 Section {
-                    Picker("Language", selection: $settings.language) {
-                        ForEach(CloneEngine.languages) { Text($0.name).tag($0.code) }
-                    }
-                    DisclosureGroup("Voice controls") {
-                        slider("Expressiveness", value: $settings.expressiveness, range: 0.25...1.5,
-                               hint: "0.5 natural, higher is more dramatic")
-                        slider("Pacing", value: $settings.pacing, range: 0...1,
-                               hint: "Lower is slower and more deliberate")
-                        slider("Variation", value: $settings.variation, range: 0.3...1.2,
-                               hint: "Higher gives each take more variety")
+                    switch kind {
+                    case .chatterbox:
+                        DisclosureGroup("Voice controls") {
+                            slider("Expressiveness", value: $settings.expressiveness, range: 0.25...1.5,
+                                   hint: "0.5 natural, higher is more dramatic")
+                            slider("Pacing", value: $settings.pacing, range: 0...1,
+                                   hint: "Lower is slower and more deliberate")
+                            slider("Variation", value: $settings.variation, range: 0.3...1.2,
+                                   hint: "Higher gives each take more variety")
+                        }
+                    case .omnivoice:
+                        Picker("Quality", selection: $settings.qualitySteps) {
+                            Text("Faster").tag(12)
+                            Text("Best").tag(16)
+                            Text("Extra").tag(24)
+                        }
+                        .pickerStyle(.segmented)
                     }
                 }
 
@@ -207,9 +248,13 @@ struct SpeakView: View {
                         }
                         .bold()
                     }
-                    .disabled(engine.isBusy || voiceName == nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(engine.isBusy || voice == nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } footer: {
                     Text("Everything runs on this iPhone. Keep the app open while it works.")
+                }
+
+                if let info, result == nil {
+                    Section { Text(info).foregroundStyle(.red) }
                 }
 
                 if let result {
@@ -233,40 +278,56 @@ struct SpeakView: View {
                 }
             }
             .onAppear {
-                if voiceName == nil || !voices.voices.contains(where: { $0.name == voiceName }) {
-                    voiceName = voices.voices.first?.name
-                }
+                if voice == nil { voiceName = voices.voices.first?.name }
+                matchLanguageToVoice()
+            }
+            .onChange(of: voiceName) { _, _ in matchLanguageToVoice() }
+            .onChange(of: kindRaw) { _, _ in
+                if !kind.languages.contains(where: { $0.code == settings.language }) { settings.language = "en" }
+                if engine.loadedKind != kind, !engine.isBusy { engine.state = .notLoaded }
             }
         }
     }
 
+    /// Default the language to whatever the voice was recorded in.
+    private func matchLanguageToVoice() {
+        if let v = voice, kind.languages.contains(where: { $0.code == v.language }) {
+            settings.language = v.language
+        }
+    }
+
+    private var accentNote: String? {
+        guard kind == .omnivoice, let v = voice, v.language != settings.language else { return nil }
+        let recorded = v.language == "cy" ? "Welsh" : "English"
+        return "This voice was recorded in \(recorded), so it will carry that accent. For the most natural result, record the statement in the language you want it to speak."
+    }
+
     @ViewBuilder private var modelSection: some View {
-        switch engine.state {
-        case .notLoaded:
+        if engine.isReady(kind) {
+            EmptyView()
+        } else if case .loading(let p, let msg) = engine.state {
+            Section("Preparing \(kind.shortTitle)") {
+                ProgressView(value: p) { Text(msg).font(.footnote) }
+            }
+        } else if case .failed(let msg) = engine.state {
+            Section {
+                Text(msg).foregroundStyle(.red)
+                Button("Try again") { Task { await engine.load(kind) } }
+            }
+        } else {
             Section {
                 if engine.deviceLikelyTooSmall {
-                    Text(String(format: "This iPhone has %.0f GB of memory. The voice model needs about 8 GB (iPhone 15 Pro or newer), so it may close while working.", engine.deviceMemoryGB))
+                    Text(String(format: "This iPhone has %.0f GB of memory. The voice models need about 8 GB (iPhone 15 Pro or newer), so the app may close while working.", engine.deviceMemoryGB))
                         .foregroundStyle(.orange)
                 }
                 Button {
-                    Task { await engine.load() }
+                    Task { await engine.load(kind) }
                 } label: {
-                    Label("Download voice model (about 1.5 GB)", systemImage: "arrow.down.circle")
+                    Label("Load \(kind.shortTitle)", systemImage: "arrow.down.circle")
                 }
             } footer: {
-                Text("One-time download, best on Wi-Fi. After that it works offline.")
+                Text("The first time, this downloads \(kind.downloadSize), best on Wi-Fi. After that it loads from the phone and works offline. Only one model is kept in memory at a time.")
             }
-        case .loading(let p, let msg):
-            Section("Preparing the voice model") {
-                ProgressView(value: p) { Text(msg).font(.footnote) }
-            }
-        case .failed(let msg):
-            Section {
-                Text(msg).foregroundStyle(.red)
-                Button("Try again") { Task { await engine.load() } }
-            }
-        case .ready, .generating:
-            EmptyView()
         }
     }
 
@@ -283,20 +344,21 @@ struct SpeakView: View {
     }
 
     private func generate() {
-        guard let voice = voices.voices.first(where: { $0.name == voiceName }) else { return }
+        guard let voice else { return }
         typing = false
         player.stop()
         result = nil
         info = nil
         let out = voices.newClipURL(voiceName: voice.name)
         let started = Date()
+        let kind = self.kind
         Task {
             do {
-                let secs = try await engine.generate(text: text, referenceURL: voice.url,
+                let secs = try await engine.generate(kind: kind, text: text, voice: voice,
                                                      settings: settings, outputURL: out)
                 result = out
-                info = String(format: "%.1f seconds of audio, made in %.0f seconds. Saved in Clips.",
-                              secs, Date().timeIntervalSince(started))
+                info = String(format: "%.1f seconds of audio, made in %.0f seconds with %@. Saved in Clips.",
+                              secs, Date().timeIntervalSince(started), kind.shortTitle)
                 voices.refresh()
                 player.toggle(out)
             } catch {

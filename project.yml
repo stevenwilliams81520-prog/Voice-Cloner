@@ -45,4 +45,6 @@ targets:
       - package: SpeechSwift
         product: ChatterboxTTS
       - package: SpeechSwift
+        product: OmniVoiceTTS
+      - package: SpeechSwift
         product: AudioCommon
