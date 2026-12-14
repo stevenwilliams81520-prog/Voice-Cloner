@@ -11,7 +11,7 @@ workflows:
         distribution_type: app_store
         bundle_identifier: com.stevenwilliams.voicecloner
       vars:
-        APP_STORE_APPLE_ID: 0000000000   # <-- replace with the Apple ID number of the Voice Cloner app in App Store Connect
+        APP_STORE_APPLE_ID: 6847342508   # Voice Cloner app in App Store Connect
       xcode: latest
     scripts:
       - name: Install XcodeGen
