@@ -1,0 +1,44 @@
+# Codemagic: build Voice Cloner (native SwiftUI) for iOS and upload to TestFlight.
+workflows:
+  ios-testflight:
+    name: iOS TestFlight
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Berfau ASC
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.stevenwilliams.voicecloner
+      vars:
+        APP_STORE_APPLE_ID: 0000000000   # <-- replace with the Apple ID number of the Voice Cloner app in App Store Connect
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Set up signing
+        script: xcode-project use-profiles
+      - name: Set build number (one higher than the latest on TestFlight)
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          agvtool new-version -all $(($LATEST + 1))
+      - name: Resolve Swift packages
+        script: xcodebuild -resolvePackageDependencies -project VoiceCloner.xcodeproj -scheme VoiceCloner
+      - name: Build IPA
+        script: |
+          set +e
+          xcode-project build-ipa --project VoiceCloner.xcodeproj --scheme VoiceCloner
+          STATUS=$?
+          if [ $STATUS -ne 0 ]; then
+            echo "===== Xcode errors ====="
+            grep -h -B2 -A4 -E "error:|ARCHIVE FAILED" /tmp/xcodebuild_logs/*.log 2>/dev/null | head -150
+            exit $STATUS
+          fi
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

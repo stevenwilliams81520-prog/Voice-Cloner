@@ -1,0 +1,48 @@
+name: VoiceCloner
+options:
+  bundleIdPrefix: com.stevenwilliams
+  deploymentTarget:
+    iOS: "18.0"
+
+packages:
+  SpeechSwift:
+    url: https://github.com/soniqo/speech-swift
+    # Pinned to a known commit so builds don't break when the library changes.
+    revision: e2fbb6d3de66ab5cb60440608ce1567e12778e87
+
+targets:
+  VoiceCloner:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - VoiceCloner
+    info:
+      path: VoiceCloner/Info.plist
+      properties:
+        CFBundleDisplayName: Voice Cloner
+        CFBundleShortVersionString: "1.0"
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInput: true
+        NSMicrophoneUsageDescription: "Voice Cloner records you reading a short statement so it can speak new text in your voice. Recordings stay on this iPhone."
+        ITSAppUsesNonExemptEncryption: false
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    entitlements:
+      path: VoiceCloner/VoiceCloner.entitlements
+      properties:
+        # The voice model needs ~3-4 GB of memory while it works.
+        com.apple.developer.kernel.increased-memory-limit: true
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.stevenwilliams.voicecloner
+      TARGETED_DEVICE_FAMILY: "1"
+      SWIFT_VERSION: "5.0"
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      CODE_SIGN_STYLE: Manual
+      OTHER_LDFLAGS: ["-Wl,-undefined,dynamic_lookup"]
+    dependencies:
+      - package: SpeechSwift
+        product: ChatterboxTTS
+      - package: SpeechSwift
+        product: AudioCommon
