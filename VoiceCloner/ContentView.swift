@@ -49,6 +49,15 @@ struct CaptureView: View {
                         .font(.title3)
                         .lineSpacing(4)
                         .textSelection(.enabled)
+                    ForEach(statement.sounds) { sound in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(sound.word).bold()
+                                Text(sound.ipa).foregroundStyle(.secondary)
+                            }
+                            Text(sound.hint).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                 } header: {
                     Text("Read this out loud")
                 } footer: {
@@ -371,13 +380,14 @@ struct SpeakView: View {
     /// Default the language to whatever the voice was recorded in.
     private func matchLanguageToVoice() {
         if nativeMode { return }   // your voice can be any language in native-accent mode
-        if let v = voice, kind.languages.contains(where: { $0.code == v.language }) {
-            settings.language = v.language
-        }
+        guard let v = voice else { return }
+        let code = v.language == "en-cy" ? "cy" : v.language   // English + Welsh sounds → Welsh
+        if kind.languages.contains(where: { $0.code == code }) { settings.language = code }
     }
 
     private var accentNote: String? {
-        guard kind == .omnivoice, let v = voice, v.language != settings.language else { return nil }
+        guard kind == .omnivoice, let v = voice, v.language != settings.language,
+              !(v.language == "en-cy" && settings.language == "cy") else { return nil }
         let recorded = LanguageLabel.of(v.language)
         return "This voice was recorded in \(recorded), so it will carry that accent. For a native accent, choose \"Native speaker\" above, or record the statement in this language."
     }

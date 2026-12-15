@@ -38,7 +38,20 @@ def read(name):
 
 
 STATEMENTS = {"English": ("en", read("reading_script.txt")),
-              "Cymraeg": ("cy", read("reading_script_cy.txt"))}
+              "Cymraeg": ("cy", read("reading_script_cy.txt")),
+              "English + Welsh sounds": ("en-cy", read("reading_script_en_cy.txt"))}
+
+# Pronunciation help for the "English + Welsh sounds" statement (not part of the transcript).
+WELSH_SOUNDS = """**How to say the Welsh words** (northern pronunciation)
+
+| Word | IPA | Tip |
+|---|---|---|
+| Llan | /ɬan/ | *ll*: tongue on the roof of your mouth for an 'l', then blow air out the sides |
+| chwarae | /ˈχwarai/ | *ch*: the throaty sound in Scottish 'loch' |
+| yng Nghymru | /əŋ ˈŋ̊əmrɨ/ | *ngh*: a breathy 'ng'; *u*: like 'ee' with the tongue pulled back |
+| rhaglen | /ˈr̥aglɛn/ | *rh*: a breathy rolled 'r' |
+| fy nhad | /və n̥ad/ | *nh*: a breathy 'n' |
+"""
 
 # ---------------------------------------------------------------- languages
 _omni_rows = json.loads(read("omnivoice_languages.json"))
@@ -164,7 +177,7 @@ def safe_name(name):
 def lang_label(code):
     """Fixed label shown in brackets, e.g. 'Cymraeg'. Safe for file names."""
     raw = {"cy": "Cymraeg", "ga": "Gaeilge", "br": "Brezhoneg", "kw": "Kernewek", "gv": "Gaelg",
-           "en": "English"}.get(code) or _by_id.get(code, code)
+           "en": "English", "en-cy": "English + Cymraeg"}.get(code) or _by_id.get(code, code)
     raw = raw.replace(" (", " - ")
     return re.sub(r'[()/\\:,;"*?<>|]', "", raw).strip() or code
 
@@ -407,7 +420,8 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
         secs, where = len(audio) / model.sr, "Chatterbox"
 
     note = ""
-    if model_kind == OMNI and accent != NATIVE and info.get("language") != language:
+    if (model_kind == OMNI and accent != NATIVE and info.get("language") != language
+            and not (info.get("language") == "en-cy" and language == "cy")):
         rec = lang_label(info.get("language", "en"))
         note = (f"\n\nThis voice was recorded in {rec}, so it carries that accent. For a native accent, "
                 "choose Accent: Native speaker, or record the statement in this language.")
@@ -418,6 +432,7 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
 def on_model_change(kind, voice):
     langs = OMNI_LANGS if kind == OMNI else CB_LANGS
     want = voice_info(voice).get("language", "en") if voice else "en"
+    want = "cy" if want == "en-cy" else want     # English + Welsh sounds -> speak Welsh
     codes = [c for _, c in langs]
     is_omni = kind == OMNI
     return (gr.update(choices=langs, value=want if want in codes else "en",
@@ -448,6 +463,7 @@ with gr.Blocks(title="Voice Cloner") as demo:
                     "mic a hand's width away, no music or TV. Record the **Cymraeg** one too so Welsh comes out in your own accent.")
         stmt = gr.Radio(list(STATEMENTS), value="English", label="Statement")
         stmt_text = gr.Textbox(value=STATEMENTS["English"][1], label="Statement to read", lines=3, interactive=False)
+        sounds_help = gr.Markdown(WELSH_SOUNDS, visible=False)
         rec = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Record or upload (wav/mp3/m4a)")
         is_stmt = gr.Checkbox(value=True, label="The recording is me reading the statement above")
         typed = gr.Textbox(label="Otherwise, type exactly what the recording says", lines=2, visible=False)
@@ -504,6 +520,7 @@ with gr.Blocks(title="Voice Cloner") as demo:
         out_info = gr.Markdown()
 
     stmt.change(lambda s: STATEMENTS[s][1], stmt, stmt_text)
+    stmt.change(lambda s: gr.update(visible=s == "English + Welsh sounds"), stmt, sounds_help)
     is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed)
     save_btn.click(save_voice, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd])
     refresh.click(lambda: gr.update(choices=list_voices()), None, voice_dd)

@@ -7,6 +7,9 @@ import Foundation
 enum Statement: String, CaseIterable, Identifiable {
     case english = "en"
     case welsh = "cy"
+    /// For people who can't read Welsh: an English sentence, then Welsh words
+    /// with sounds English doesn't have. The voice is tagged "en-cy".
+    case englishWelshSounds = "en-cy"
 
     var id: String { rawValue }
 
@@ -14,7 +17,25 @@ enum Statement: String, CaseIterable, Identifiable {
         switch self {
         case .english: return "English"
         case .welsh: return "Cymraeg"
+        case .englishWelshSounds: return "English + Welsh"
         }
+    }
+
+    /// The language OmniVoice should default to for voices made from this statement.
+    var targetLanguage: String { self == .english ? "en" : "cy" }
+
+    /// Pronunciation help shown under the statement (not part of the transcript).
+    struct Sound: Identifiable { let word: String; let ipa: String; let hint: String; var id: String { word } }
+
+    var sounds: [Sound] {
+        guard self == .englishWelshSounds else { return [] }
+        return [
+            Sound(word: "Llan", ipa: "/ɬan/", hint: "ll: tongue on the roof of your mouth for an 'l', then blow air out the sides"),
+            Sound(word: "chwarae", ipa: "/ˈχwarai/", hint: "ch: the throaty sound in Scottish 'loch'"),
+            Sound(word: "yng Nghymru", ipa: "/əŋ ˈŋ̊əmrɨ/", hint: "ngh: a breathy 'ng'; u: like 'ee' said with the tongue pulled back"),
+            Sound(word: "rhaglen", ipa: "/ˈr̥aglɛn/", hint: "rh: a breathy rolled 'r'"),
+            Sound(word: "fy nhad", ipa: "/və n̥ad/", hint: "nh: a breathy 'n'"),
+        ]
     }
 
     var text: String {
@@ -23,6 +44,11 @@ enum Statement: String, CaseIterable, Identifiable {
             return """
             Hello, my name is Steven, and this is my natural speaking voice. \
             On a quiet Thursday morning, the fox jumped over a crooked fence and vanished behind the old stone church.
+            """
+        case .englishWelshSounds:
+            return """
+            Hello, my name is Steven, and this is my natural speaking voice. \
+            Llan, chwarae, yng Nghymru, rhaglen, fy nhad.
             """
         case .welsh:
             return """

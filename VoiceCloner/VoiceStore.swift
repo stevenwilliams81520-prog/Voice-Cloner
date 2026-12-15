@@ -21,6 +21,7 @@ enum LanguageLabel {
         case "kw": return "Kernewek"
         case "gv": return "Gaelg"
         case "en": return "English"
+        case "en-cy": return "English + Cymraeg"
         default:
             return Language.omnivoice.first { $0.code == code }?.name
                 ?? Locale(identifier: "en_GB").localizedString(forLanguageCode: code)
