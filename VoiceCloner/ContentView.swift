@@ -29,6 +29,7 @@ struct CaptureView: View {
     @State private var importedTranscript = ""
     @State private var voiceToRename: Voice?
     @State private var voiceToDelete: Voice?
+    @State private var addingNative = false
 
     private var deleteBinding: Binding<Bool> {
         Binding(get: { voiceToDelete != nil }, set: { if !$0 { voiceToDelete = nil } })
@@ -111,42 +112,32 @@ struct CaptureView: View {
                     Section { Text(message) }
                 }
 
-                if !voices.voices.isEmpty {
-                    Section("Saved voices") {
-                        ForEach(voices.voices) { v in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    (Text(v.name) + Text(" (\(v.languageLabel))").foregroundColor(.secondary))
-                                    if v.tooLong {
-                                        Text("Too long for the voice models. Delete it and record again.")
-                                            .font(.caption).foregroundStyle(.orange)
-                                    } else {
-                                        Text(String(format: "%.0f seconds", v.seconds))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Button {
-                                    player.toggle(v.url)
-                                } label: {
-                                    Image(systemName: player.playingURL == v.url ? "stop.circle.fill" : "play.circle.fill")
-                                        .font(.title2)
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { voiceToDelete = v }
-                                Button("Rename") { voiceToRename = v }.tint(.blue)
-                            }
-                            .contextMenu {
-                                Button { voiceToRename = v } label: { Label("Rename", systemImage: "pencil") }
-                                Button(role: .destructive) { voiceToDelete = v } label: { Label("Delete", systemImage: "trash") }
-                            }
-                        }
+                Section {
+                    Button {
+                        addingNative = true
+                    } label: {
+                        Label("Add a native speaker clip", systemImage: "person.wave.2")
+                    }
+                } header: {
+                    Text("Languages you don't speak")
+                } footer: {
+                    Text("For Irish, Breton, Cornish, Manx and others: import 5–15 seconds of a native speaker plus what they say. "
+                         + "The app uses it for pronunciation, then turns the voice into yours.")
+                }
+
+                if !voices.myVoices.isEmpty {
+                    Section("My voices") {
+                        ForEach(voices.myVoices) { voiceRow($0) }
+                    }
+                }
+                if !voices.nativeClips.isEmpty {
+                    Section("Native speaker clips") {
+                        ForEach(voices.nativeClips) { voiceRow($0) }
                     }
                 }
             }
             .navigationTitle("My Voice")
+            .sheet(isPresented: $addingNative) { NativeClipSheet().environmentObject(voices) }
             .sheet(item: $voiceToRename) { v in
                 RenameSheet(name: v.name, label: v.languageLabel) { voices.rename(v, to: $0) }
             }
@@ -168,6 +159,37 @@ struct CaptureView: View {
                 save(url, transcript: importedIsStatement ? statement.text : importedTranscript)
             }
         }
+    }
+
+    @ViewBuilder private func voiceRow(_ v: Voice) -> some View {
+                HStack {
+                    VStack(alignment: .leading) {
+                        (Text(v.name) + Text(" (\(v.languageLabel))").foregroundColor(.secondary))
+                        if v.tooLong {
+                            Text("Too long for the voice models. Delete it and record again.")
+                                .font(.caption).foregroundStyle(.orange)
+                        } else {
+                            Text(String(format: "%.0f seconds", v.seconds))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        player.toggle(v.url)
+                    } label: {
+                        Image(systemName: player.playingURL == v.url ? "stop.circle.fill" : "play.circle.fill")
+                            .font(.title2)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .swipeActions {
+                    Button("Delete", role: .destructive) { voiceToDelete = v }
+                    Button("Rename") { voiceToRename = v }.tint(.blue)
+                }
+                .contextMenu {
+                    Button { voiceToRename = v } label: { Label("Rename", systemImage: "pencil") }
+                    Button(role: .destructive) { voiceToDelete = v } label: { Label("Delete", systemImage: "trash") }
+                }
     }
 
     private func save(_ url: URL, transcript: String?) {
@@ -198,7 +220,12 @@ struct SpeakView: View {
     @FocusState private var typing: Bool
 
     private var kind: EngineKind { EngineKind(rawValue: kindRaw) ?? .omnivoice }
-    private var voice: Voice? { voices.voices.first { $0.id == voiceName } }
+    private var voice: Voice? { voices.myVoices.first { $0.id == voiceName } }
+    @AppStorage("nativeAccent") private var nativeAccent = false
+    @State private var nativeName: String?
+    private var nativeMode: Bool { kind == .omnivoice && nativeAccent }
+    private var nativeChoices: [Voice] { voices.nativeClips.filter { $0.language == settings.language } }
+    private var nativeClip: Voice? { nativeChoices.first { $0.id == nativeName } ?? nativeChoices.first }
 
     var body: some View {
         NavigationStack {
@@ -217,17 +244,37 @@ struct SpeakView: View {
                 modelSection
 
                 Section("Voice") {
-                    if voices.voices.isEmpty {
+                    if voices.myVoices.isEmpty {
                         Text("Record your voice on the My Voice tab first.")
                             .foregroundStyle(.secondary)
                     } else {
                         Picker("Voice", selection: $voiceName) {
-                            ForEach(voices.voices) { Text($0.displayName).tag(Optional($0.id)) }
+                            ForEach(voices.myVoices) { Text($0.displayName).tag(Optional($0.id)) }
                         }
                         Picker("Language", selection: $settings.language) {
                             ForEach(kind.languages) { Text($0.name).tag($0.code) }
                         }
-                        if let accentNote { Text(accentNote).font(.footnote).foregroundStyle(.secondary) }
+                        if kind == .omnivoice {
+                            Picker("Accent", selection: $nativeAccent) {
+                                Text("From my recording").tag(false)
+                                Text("Native speaker").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        if nativeMode {
+                            if nativeChoices.isEmpty {
+                                Text("No native speaker clip for \(LanguageLabel.of(settings.language)) yet. Add one on the My Voice tab under \"Languages you don't speak\".")
+                                    .font(.footnote).foregroundStyle(.orange)
+                            } else {
+                                Picker("Native speaker", selection: $nativeName) {
+                                    ForEach(nativeChoices) { Text($0.displayName).tag(Optional($0.id)) }
+                                }
+                                Text("Pronunciation comes from the native speaker; the voice is then changed to yours. Takes about twice as long.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } else if let accentNote {
+                            Text(accentNote).font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -264,7 +311,14 @@ struct SpeakView: View {
                             Spacer()
                             if case .generating(let part, let total) = engine.state {
                                 ProgressView().padding(.trailing, 6)
-                                Text("Speaking part \(part) of \(total)…")
+                                Text(nativeMode ? "Step 1: native speech, part \(part) of \(total)…"
+                                                : "Speaking part \(part) of \(total)…")
+                            } else if case .converting(let part, let total) = engine.state {
+                                ProgressView().padding(.trailing, 6)
+                                Text("Step 2: your voice, part \(part) of \(total)…")
+                            } else if engine.isBusy, case .loading = engine.state {
+                                ProgressView().padding(.trailing, 6)
+                                Text("Loading model…")
                             } else {
                                 Label("Generate", systemImage: "sparkles")
                             }
@@ -272,7 +326,8 @@ struct SpeakView: View {
                         }
                         .bold()
                     }
-                    .disabled(engine.isBusy || voice == nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(engine.isBusy || voice == nil || (nativeMode && nativeClip == nil)
+                              || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } footer: {
                     Text("Everything runs on this iPhone. Keep the app open while it works.")
                 }
@@ -315,6 +370,7 @@ struct SpeakView: View {
 
     /// Default the language to whatever the voice was recorded in.
     private func matchLanguageToVoice() {
+        if nativeMode { return }   // your voice can be any language in native-accent mode
         if let v = voice, kind.languages.contains(where: { $0.code == v.language }) {
             settings.language = v.language
         }
@@ -322,8 +378,8 @@ struct SpeakView: View {
 
     private var accentNote: String? {
         guard kind == .omnivoice, let v = voice, v.language != settings.language else { return nil }
-        let recorded = v.language == "cy" ? "Welsh" : "English"
-        return "This voice was recorded in \(recorded), so it will carry that accent. For the most natural result, record the statement in the language you want it to speak."
+        let recorded = LanguageLabel.of(v.language)
+        return "This voice was recorded in \(recorded), so it will carry that accent. For a native accent, choose \"Native speaker\" above, or record the statement in this language."
     }
 
     @ViewBuilder private var modelSection: some View {
@@ -376,13 +432,21 @@ struct SpeakView: View {
         let out = voices.newClipURL(voiceName: voice.name, language: settings.language)
         let started = Date()
         let kind = self.kind
+        let native = nativeMode ? nativeClip : nil
         Task {
             do {
-                let secs = try await engine.generate(kind: kind, text: text, voice: voice,
+                let secs: Double
+                if let native {
+                    secs = try await engine.generateNative(text: text, myVoice: voice, native: native,
+                                                           settings: settings, outputURL: out)
+                } else {
+                    secs = try await engine.generate(kind: kind, text: text, voice: voice,
                                                      settings: settings, outputURL: out)
+                }
                 result = out
                 info = String(format: "%.1f seconds of audio, made in %.0f seconds with %@. Saved in Clips.",
-                              secs, Date().timeIntervalSince(started), kind.shortTitle)
+                              secs, Date().timeIntervalSince(started),
+                              native == nil ? kind.shortTitle : "OmniVoice + Chatterbox")
                 voices.refresh()
                 player.toggle(out)
             } catch {
@@ -501,5 +565,82 @@ struct RenameSheet: View {
     private func save() {
         onSave(name)
         dismiss()
+    }
+}
+
+// MARK: - Native speaker clip
+
+/// Import a short clip of a native speaker (plus what they say) for a language you don't speak.
+struct NativeClipSheet: View {
+    @EnvironmentObject var voices: VoiceStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var language = "ga"
+    @State private var name = "Native speaker"
+    @State private var transcript = ""
+    @State private var importing = false
+    @State private var message: String?
+
+    private static let celtic = ["ga", "br", "kw", "gv", "cy"]
+
+    /// e.g. "Gaeilge · Irish"
+    private static func title(_ code: String) -> String {
+        let english = Language.omnivoice.first(where: { $0.code == code })?.name ?? code
+        return "\(LanguageLabel.of(code)) · \(english)"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Language") {
+                    Picker("Language", selection: $language) {
+                        ForEach(Self.celtic, id: \.self) { code in
+                            Text(Self.title(code)).tag(code)
+                        }
+                        Divider()
+                        ForEach(Language.omnivoice.filter { !Self.celtic.contains($0.code) && $0.code != "en" }) {
+                            Text($0.name).tag($0.code)
+                        }
+                    }
+                }
+                Section {
+                    TextField("Name", text: $name)
+                    TextField("Exactly what they say in the clip", text: $transcript, axis: .vertical)
+                        .lineLimit(3...8)
+                } header: {
+                    Text("About the clip")
+                } footer: {
+                    Text("5–15 seconds of one native speaker, clear and without music. The words must match the recording exactly.")
+                }
+                Section {
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Choose the audio file and save", systemImage: "folder")
+                    }
+                    .disabled(transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if let message { Text(message).font(.footnote) }
+                } footer: {
+                    Text("Where to find clips: a native-speaking friend or tutor (with their permission), or the free public-domain recordings from Mozilla Common Voice (commonvoice.mozilla.org), which come with their sentences.")
+                }
+            }
+            .navigationTitle("Native speaker clip")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
+                guard case .success(let url) = result else { return }
+                let ok = url.startAccessingSecurityScopedResource()
+                defer { if ok { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let (saved, secs) = try voices.saveVoice(from: url, name: name, transcript: transcript,
+                                                             language: language, native: true)
+                    message = String(format: "Saved \"%@\" (%.0f s). In the Speak tab, pick OmniVoice, the language, and Accent: Native speaker.", saved, secs)
+                    transcript = ""
+                } catch {
+                    message = error.localizedDescription
+                }
+            }
+        }
     }
 }

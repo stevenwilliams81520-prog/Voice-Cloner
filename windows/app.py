@@ -133,8 +133,19 @@ omni = OmniWorker()
 # ---------------------------------------------------------------- voice profiles
 
 
-def list_voices():
-    return sorted(f[:-4] for f in os.listdir(VOICES_DIR) if f.lower().endswith(".wav"))
+def list_voices(native=False, language=None):
+    """Your voices (default) or native-speaker clips, optionally for one language."""
+    out = []
+    for f in sorted(os.listdir(VOICES_DIR)):
+        if not f.lower().endswith(".wav"):
+            continue
+        info = voice_info(f[:-4])
+        if bool(info.get("native")) != native:
+            continue
+        if language and info.get("language") != language:
+            continue
+        out.append(f[:-4])
+    return out
 
 
 def voice_info(name):
@@ -152,7 +163,8 @@ def safe_name(name):
 
 def lang_label(code):
     """Fixed label shown in brackets, e.g. 'Cymraeg'. Safe for file names."""
-    raw = {"cy": "Cymraeg", "en": "English"}.get(code) or _by_id.get(code, code)
+    raw = {"cy": "Cymraeg", "ga": "Gaeilge", "br": "Brezhoneg", "kw": "Kernewek", "gv": "Gaelg",
+           "en": "English"}.get(code) or _by_id.get(code, code)
     raw = raw.replace(" (", " - ")
     return re.sub(r'[()/\\:,;"*?<>|]', "", raw).strip() or code
 
@@ -237,6 +249,31 @@ def save_voice(audio_path, name, statement, is_statement, typed_text):
     return f"Saved voice '{name}' ({dur:.1f}s, {statement}).{note}", gr.update(choices=list_voices(), value=name)
 
 
+CELTIC = ["ga", "br", "kw", "gv", "cy"]
+NATIVE_LANGS = [(f"{lang_label(c)} - {_by_id[c]}", c) for c in CELTIC] + [
+    (n, c) for n, c in OMNI_LANGS if c not in CELTIC and c != "en"]
+
+
+def save_native(audio_path, language, name, transcript):
+    """A native speaker's clip, used only for pronunciation in native-accent mode."""
+    if not audio_path:
+        return "Upload a clip of a native speaker first.", gr.update()
+    if not (transcript or "").strip():
+        return "Type exactly what they say in the clip.", gr.update()
+    y, sr = librosa.load(audio_path, sr=None, mono=True)
+    y = shorten_pauses(y, sr)
+    dur = len(y) / sr
+    if dur < 3 or dur > MAX_REF_SECONDS:
+        return f"That clip is {dur:.0f}s of speech. Use 5-15 seconds of one native speaker.", gr.update()
+    y = 0.95 * y / (np.max(np.abs(y)) or 1.0)
+    stem = free_stem(VOICES_DIR, safe_name(name or "Native speaker"), lang_label(language))
+    sf.write(os.path.join(VOICES_DIR, stem + ".wav"), y, sr)
+    with open(os.path.join(VOICES_DIR, stem + ".json"), "w", encoding="utf-8") as f:
+        json.dump({"transcript": transcript.strip(), "language": language, "native": True}, f, ensure_ascii=False)
+    return (f"Saved native clip '{stem}' ({dur:.1f}s). On the Speak tab choose OmniVoice, the language, "
+            "and Accent: Native speaker."), gr.update(choices=list_voices(native=True), value=stem)
+
+
 def delete_voice(name):
     if not name:
         return "Pick a voice to delete.", gr.update()
@@ -245,6 +282,31 @@ def delete_voice(name):
         if os.path.exists(p):
             os.remove(p)
     return f"Deleted '{name}'.", gr.update(choices=list_voices(), value=None)
+
+
+def delete_native(stem):
+    if not stem:
+        return "Pick a native clip to delete.", gr.update()
+    for ext in (".wav", ".json"):
+        p = os.path.join(VOICES_DIR, stem + ext)
+        if os.path.exists(p):
+            os.remove(p)
+    return f"Deleted '{stem}'.", gr.update(choices=list_voices(native=True), value=None)
+
+
+_vc = None
+
+
+def get_vc():
+    global _vc
+    if _vc is None:
+        from chatterbox.vc import ChatterboxVC
+        _vc = ChatterboxVC.from_pretrained(DEVICE)
+    return _vc
+
+
+NATIVE = "Native speaker"
+MINE = "From my recording"
 
 # ---------------------------------------------------------------- generation
 
@@ -271,7 +333,7 @@ def split_text(text, max_chars=280):
 
 
 def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temperature, seed,
-             speed, steps, progress=gr.Progress()):
+             speed, steps, accent=MINE, native=None, progress=gr.Progress()):
     if not text or not text.strip():
         raise gr.Error("Type something to say.")
     if not voice:
@@ -284,7 +346,31 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
     out_path = os.path.join(OUTPUT_DIR, out_stem + ".wav")
     t0 = time.time()
 
-    if model_kind == OMNI:
+    if model_kind == OMNI and accent == NATIVE:
+        # Step 1: native pronunciation (OmniVoice cloning the native speaker),
+        # Step 2: Chatterbox voice conversion into your voice. Done per sentence group.
+        if not native:
+            raise gr.Error(f"Add a native speaker clip for {lang_label(language)} on the first tab, then pick it here.")
+        ninfo = voice_info(native)
+        nref = os.path.join(VOICES_DIR, f"{native}.wav")
+        chunks = split_text(text)
+        vc = None
+        pieces = []
+        for i, chunk in enumerate(chunks):
+            progress((i + 0.1) / len(chunks), desc=f"Native speech, part {i + 1} of {len(chunks)}")
+            tmp = os.path.join(OUTPUT_DIR, f"_native_tmp_{i}.wav")
+            omni.request({"text": chunk, "ref_audio": nref, "ref_text": ninfo.get("transcript"),
+                          "language": language, "speed": speed, "num_step": int(steps), "out": tmp})
+            progress((i + 0.6) / len(chunks), desc=f"Your voice, part {i + 1} of {len(chunks)}")
+            vc = vc or get_vc()
+            wav = vc.generate(tmp, target_voice_path=ref)
+            os.remove(tmp)
+            pieces += [wav.squeeze().detach().cpu().numpy().astype(np.float32),
+                       np.zeros(int(vc.sr * 0.18), dtype=np.float32)]
+        audio = np.concatenate(pieces[:-1])
+        sf.write(out_path, audio, vc.sr)
+        secs, where = len(audio) / vc.sr, "OmniVoice + Chatterbox"
+    elif model_kind == OMNI:
         if voice_seconds(voice) > MAX_REF_SECONDS + 0.5:
             raise gr.Error("This voice was saved from the old, long statement. Delete it and record the new ~10 second statement.")
         if not info.get("transcript"):
@@ -321,9 +407,10 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
         secs, where = len(audio) / model.sr, "Chatterbox"
 
     note = ""
-    if model_kind == OMNI and info.get("language") != language:
-        rec = "Welsh" if info.get("language") == "cy" else "English"
-        note = f"\n\nThis voice was recorded in {rec}, so it carries that accent. Record the statement in the target language for the most natural result."
+    if model_kind == OMNI and accent != NATIVE and info.get("language") != language:
+        rec = lang_label(info.get("language", "en"))
+        note = (f"\n\nThis voice was recorded in {rec}, so it carries that accent. For a native accent, "
+                "choose Accent: Native speaker, or record the statement in this language.")
     return out_path, (f"Made {secs:.1f}s of audio in {time.time() - t0:.0f}s with {where}. "
                       f"Saved to outputs\\{os.path.basename(out_path)}{note}")
 
@@ -336,6 +423,12 @@ def on_model_change(kind, voice):
     return (gr.update(choices=langs, value=want if want in codes else "en",
                       interactive=kind in (OMNI, CB_MULTI)),
             gr.update(visible=not is_omni), gr.update(visible=is_omni))
+
+
+def native_choices(language, accent, kind):
+    show = kind == OMNI and accent == NATIVE
+    choices = list_voices(native=True, language=language)
+    return gr.update(choices=choices, value=choices[0] if choices else None, visible=show)
 
 
 def on_voice_change(voice, kind):
@@ -362,6 +455,22 @@ with gr.Blocks(title="Voice Cloner") as demo:
         save_btn = gr.Button("Save voice", variant="primary")
         save_msg = gr.Markdown()
 
+        with gr.Accordion("Languages you don't speak: add a native speaker clip", open=False):
+            gr.Markdown("For Irish, Breton, Cornish, Manx and others. Upload **5-15 seconds of one native speaker** and type "
+                        "exactly what they say. The app uses it for pronunciation, then turns the voice into yours. "
+                        "Get clips from a native-speaking friend or tutor (with permission), or the free public-domain "
+                        "recordings from Mozilla Common Voice (commonvoice.mozilla.org).")
+            n_audio = gr.Audio(sources=["upload", "microphone"], type="filepath", label="Native speaker clip")
+            with gr.Row():
+                n_lang = gr.Dropdown(NATIVE_LANGS, value="ga", label="Language")
+                n_name = gr.Textbox(value="Native speaker", label="Name")
+            n_text = gr.Textbox(label="Exactly what they say", lines=2)
+            n_save = gr.Button("Save native clip", variant="primary")
+            with gr.Row():
+                n_list = gr.Dropdown(choices=list_voices(native=True), label="Saved native clips", scale=4)
+                n_del = gr.Button("Delete", scale=0)
+            n_msg = gr.Markdown()
+
     with gr.Tab("2. Speak"):
         with gr.Row():
             voice_dd = gr.Dropdown(choices=list_voices(), label="Voice", value=(list_voices() or [None])[0])
@@ -377,6 +486,9 @@ with gr.Blocks(title="Voice Cloner") as demo:
         with gr.Row():
             model_dd = gr.Dropdown(MODEL_CHOICES, value=OMNI, label="Model")
             lang_dd = gr.Dropdown(OMNI_LANGS, value="en", label="Language", interactive=True)
+        with gr.Row():
+            accent = gr.Radio([MINE, NATIVE], value=MINE, label="Accent (OmniVoice)")
+            native_dd = gr.Dropdown(choices=[], label="Native speaker clip", visible=False)
         with gr.Accordion("OmniVoice controls", open=False, visible=True) as omni_box:
             speed = gr.Slider(0.7, 1.3, value=1.0, step=0.05, label="Speed (1.0 = natural)")
             steps = gr.Slider(12, 48, value=32, step=4, label="Quality steps (higher = better but slower)")
@@ -392,8 +504,6 @@ with gr.Blocks(title="Voice Cloner") as demo:
         out_info = gr.Markdown()
 
     stmt.change(lambda s: STATEMENTS[s][1], stmt, stmt_text)
-    stmt.change(lambda s, n: (n if n.endswith("Cymraeg") else f"{n} Cymraeg") if s == "Cymraeg"
-                else (n[:-8] if n.endswith(" Cymraeg") else n), [stmt, vname], vname)
     is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed)
     save_btn.click(save_voice, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd])
     refresh.click(lambda: gr.update(choices=list_voices()), None, voice_dd)
@@ -402,8 +512,13 @@ with gr.Blocks(title="Voice Cloner") as demo:
     voice_dd.change(on_voice_change, [voice_dd, model_dd], [ref_preview, lang_dd])
     model_dd.change(on_model_change, [model_dd, voice_dd], [lang_dd, cb_box, omni_box])
     demo.load(on_voice_change, [voice_dd, model_dd], [ref_preview, lang_dd])
-    go.click(generate, [text, voice_dd, model_dd, lang_dd, exag, cfg, temp, seed, speed, steps],
-             [out_audio, out_info])
+    n_save.click(save_native, [n_audio, n_lang, n_name, n_text], [n_msg, n_list])
+    n_del.click(delete_native, n_list, [n_msg, n_list])
+    for trigger in (accent.change, lang_dd.change, model_dd.change):
+        trigger(native_choices, [lang_dd, accent, model_dd], native_dd)
+    model_dd.change(lambda k: gr.update(visible=k == OMNI), model_dd, accent)
+    go.click(generate, [text, voice_dd, model_dd, lang_dd, exag, cfg, temp, seed, speed, steps,
+                        accent, native_dd], [out_audio, out_info])
 
 if __name__ == "__main__":
     demo.queue().launch(inbrowser=True, server_name="127.0.0.1")

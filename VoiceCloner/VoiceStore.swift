@@ -16,6 +16,10 @@ enum LanguageLabel {
     private static func rawName(_ code: String) -> String {
         switch code {
         case "cy": return "Cymraeg"
+        case "ga": return "Gaeilge"
+        case "br": return "Brezhoneg"
+        case "kw": return "Kernewek"
+        case "gv": return "Gaelg"
         case "en": return "English"
         default:
             return Language.omnivoice.first { $0.code == code }?.name
@@ -43,6 +47,8 @@ struct Voice: Identifiable, Hashable {
     var transcript: String?
     /// Language the recording was spoken in, e.g. "en" or "cy".
     var language: String
+    /// A clip of a native speaker, used only for pronunciation in native-accent mode.
+    var isNative = false
     /// File name without extension, e.g. "Steven (Cymraeg)". Unique.
     var id: String { url.deletingPathExtension().lastPathComponent }
     var languageLabel: String { LanguageLabel.of(language) }
@@ -62,6 +68,7 @@ struct Voice: Identifiable, Hashable {
 private struct VoiceInfo: Codable {
     var transcript: String?
     var language: String
+    var native: Bool?
 }
 
 struct Clip: Identifiable, Hashable {
@@ -94,6 +101,9 @@ enum VoiceError: LocalizedError {
 @MainActor
 final class VoiceStore: ObservableObject {
     @Published private(set) var voices: [Voice] = []
+    /// Your own voices (not native-speaker clips).
+    var myVoices: [Voice] { voices.filter { !$0.isNative } }
+    var nativeClips: [Voice] { voices.filter { $0.isNative } }
     @Published private(set) var clips: [Clip] = []
 
     static let sampleRate = 24000
@@ -124,7 +134,8 @@ final class VoiceStore: ObservableObject {
                 // Strip the "(Label)" suffix to get the editable name.
                 let parts = LanguageLabel.split(stem)
                 let name = parts.label == LanguageLabel.of(lang) ? parts.name : stem
-                return Voice(name: name, url: url, transcript: info?.transcript, language: lang)
+                return Voice(name: name, url: url, transcript: info?.transcript, language: lang,
+                             isNative: info?.native ?? false)
             }
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
         clips = ((try? fm.contentsOfDirectory(at: clipsDir, includingPropertiesForKeys: [.creationDateKey])) ?? [])
@@ -161,7 +172,8 @@ final class VoiceStore: ObservableObject {
     /// saved as a NEW voice (existing voices are never overwritten).
     /// Returns the saved voice's display name and length in seconds.
     @discardableResult
-    func saveVoice(from source: URL, name: String, transcript: String?, language: String) throws -> (name: String, seconds: Double) {
+    func saveVoice(from source: URL, name: String, transcript: String?, language: String,
+                   native: Bool = false) throws -> (name: String, seconds: Double) {
         var samples = try AudioFileLoader.load(url: source, targetSampleRate: Self.sampleRate)
         samples = Self.trimSilence(samples, sampleRate: Self.sampleRate)
         // Shorten long pauses inside the clip, as OmniVoice's own preparation does.
@@ -178,7 +190,7 @@ final class VoiceStore: ObservableObject {
         try WAVWriter.write(samples: samples, sampleRate: Self.sampleRate, to: url)
         let cleanTranscript = transcript?.trimmingCharacters(in: .whitespacesAndNewlines)
         let info = VoiceInfo(transcript: (cleanTranscript?.isEmpty ?? true) ? nil : cleanTranscript,
-                             language: language)
+                             language: language, native: native ? true : nil)
         try JSONEncoder().encode(info).write(to: url.deletingPathExtension().appendingPathExtension("json"))
         refresh()
         return (url.deletingPathExtension().lastPathComponent, seconds)

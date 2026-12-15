@@ -12,6 +12,10 @@ Read a short statement, then type anything and hear it in your own voice, in Eng
 | Best for | Welsh and everything non-English | Expressive English |
 | Licence | Apache 2.0 | MIT |
 
+**Native accent (languages you don't speak):** add a 5–15 s clip of a native speaker plus what they say (My Voice → *Languages you don't speak*). On Speak, choose OmniVoice, the language and **Accent: Native speaker**. OmniVoice speaks with the native speaker's pronunciation, then Chatterbox's voice converter turns it into your voice. Celtic languages first: Gaeilge (Irish), Brezhoneg (Breton), Kernewek (Cornish), Gaelg (Manx), and Cymraeg. Scottish Gaelic isn't supported by OmniVoice. Free native clips: Mozilla Common Voice (public domain), or a native speaker you know, with their permission.
+
+**Files are never overwritten.** Names look like `Steven (Cymraeg)`. Rename by swiping left (the language in brackets stays fixed), and deleting asks first.
+
 **Tip:** OmniVoice copies the accent of your recording. Record the **Cymraeg** statement for natural Welsh, and the English one for English.
 
 ## iPhone app

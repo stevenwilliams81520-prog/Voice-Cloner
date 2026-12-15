@@ -74,6 +74,8 @@ final class CloneEngine: ObservableObject {
         case loading(progress: Double, message: String)
         case ready
         case generating(part: Int, of: Int)
+        /// Native-accent mode, step 2: turning the native speaker's voice into yours.
+        case converting(part: Int, of: Int)
         case failed(String)
     }
 
@@ -88,7 +90,7 @@ final class CloneEngine: ObservableObject {
 
     var isBusy: Bool {
         switch state {
-        case .loading, .generating: return true
+        case .loading, .generating, .converting: return true
         default: return false
         }
     }
@@ -176,6 +178,73 @@ final class CloneEngine: ObservableObject {
         try WAVWriter.write(samples: audio, sampleRate: 24000, to: outputURL)
         state = .ready
         return Double(audio.count) / 24000
+    }
+
+    /// Native-accent mode, for languages you don't speak:
+    ///  1. OmniVoice speaks the text cloning a NATIVE speaker's clip (correct pronunciation).
+    ///  2. Chatterbox's voice converter (its S3Gen half) swaps that voice for yours.
+    /// The two models are loaded one after the other, so only one is in memory at a time.
+    func generateNative(text: String, myVoice: Voice, native: Voice, settings: Settings,
+                        outputURL: URL) async throws -> Double {
+        guard let nativeText = native.transcript else { throw CloneError.noTranscript }
+        let chunks = Self.splitIntoChunks(text)
+        guard !chunks.isEmpty else { throw CloneError.noText }
+
+        // Step 1: native pronunciation with OmniVoice (in its own function so the
+        // OmniVoice model is released before Chatterbox loads).
+        let parts = try await speakNative(chunks: chunks, native: native, nativeText: nativeText,
+                                          settings: settings)
+
+        // Step 2: convert each part into your voice with Chatterbox.
+        await load(.chatterbox)                      // unloads OmniVoice first
+        guard isReady(.chatterbox), let cbBox = box else { throw CloneError.notReady }
+        let myRef = try AudioFileLoader.load(url: myVoice.url, targetSampleRate: 24000)
+        let gap = [Float](repeating: 0, count: 24000 * 18 / 100)
+        var audio: [Float] = []
+        for (i, part) in parts.enumerated() {
+            state = .converting(part: i + 1, of: parts.count)
+            let converted = try await Task.detached(priority: .userInitiated) { () throws -> [Float] in
+                guard let m = cbBox.chatterbox else { throw CloneError.notReady }
+                return Self.convertVoice(model: m, source24k: part, targetRef24k: myRef)
+            }.value
+            if !audio.isEmpty { audio += gap }
+            audio += converted
+        }
+        try WAVWriter.write(samples: audio, sampleRate: 24000, to: outputURL)
+        state = .ready
+        return Double(audio.count) / 24000
+    }
+
+    private func speakNative(chunks: [String], native: Voice, nativeText: String,
+                             settings: Settings) async throws -> [[Float]] {
+        if !isReady(.omnivoice) { await load(.omnivoice) }
+        guard isReady(.omnivoice), let omniBox = box else { throw CloneError.notReady }
+        let nativeURL = native.url
+        var parts: [[Float]] = []
+        for (i, chunk) in chunks.enumerated() {
+            state = .generating(part: i + 1, of: chunks.count)
+            let piece = try await Task.detached(priority: .userInitiated) { () throws -> [Float] in
+                guard let m = omniBox.omnivoice else { throw CloneError.notReady }
+                return try m.generate(text: chunk, referenceAudio: nativeURL, referenceText: nativeText,
+                                      language: settings.language, numSteps: settings.qualitySteps)
+            }.value
+            parts.append(piece)
+        }
+        return parts
+    }
+
+    /// Chatterbox voice conversion (mirrors chatterbox/vc.py): tokenise the source
+    /// speech, then re-synthesise those tokens with the target speaker's voice.
+    nonisolated static func convertVoice(model m: ChatterboxTTSModel, source24k: [Float],
+                                         targetRef24k: [Float]) -> [Float] {
+        let ref24k = Array(targetRef24k.prefix(ChatterboxTTSModel.decCondLen))
+        let ref16k = AudioFileLoader.resample(ref24k, from: ChatterboxS3Gen.sampleRate,
+                                              to: ChatterboxS3Gen.tokenSampleRate, quality: .mastering)
+        let ref = m.s3gen.embedRef(refWav24k: ref24k, refWav16k: ref16k)
+        let src16k = AudioFileLoader.resample(source24k, from: ChatterboxS3Gen.sampleRate,
+                                              to: ChatterboxS3Gen.tokenSampleRate, quality: .mastering)
+        let tokens = m.s3gen.tokenizer.encode(src16k)
+        return m.s3gen.synthesize(speechTokens: tokens, ref: ref)
     }
 
     func finishWithError(_ error: Error) {
