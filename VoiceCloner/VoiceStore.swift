@@ -9,6 +9,15 @@ struct Voice: Identifiable, Hashable {
     /// Language the recording was spoken in, e.g. "en" or "cy".
     var language: String
     var id: String { name }
+
+    /// Length of the saved clip (16-bit mono 24 kHz WAV).
+    var seconds: Double {
+        let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return Double(max(0, bytes - 44)) / 2 / 24000
+    }
+
+    /// Voices saved by the first version used the long statement; OmniVoice works best with 3–15 s.
+    var tooLong: Bool { seconds > 20.5 }
 }
 
 /// Saved next to each voice's WAV as <name>.json
@@ -26,10 +35,13 @@ struct Clip: Identifiable, Hashable {
 
 enum VoiceError: LocalizedError {
     case tooShort(Double)
+    case tooLong(Double)
     var errorDescription: String? {
         switch self {
         case .tooShort(let s):
-            return String(format: "That clip is only %.1f seconds after trimming the silence. Aim for 10–30 seconds of speech.", s)
+            return String(format: "That clip is only %.1f seconds of speech. Read the whole statement (about 10 seconds).", s)
+        case .tooLong(let s):
+            return String(format: "That clip is %.0f seconds of speech. The voice models work best with 5–15 seconds, so record just the statement, or pick a shorter clip.", s)
         }
     }
 }
@@ -42,6 +54,8 @@ final class VoiceStore: ObservableObject {
     @Published private(set) var clips: [Clip] = []
 
     static let sampleRate = 24000
+    /// OmniVoice recommends a 3–10 s reference; Chatterbox only uses the first ~10 s anyway.
+    static let maxSeconds = 20.0
     let voicesDir: URL
     let clipsDir: URL
 
@@ -88,21 +102,24 @@ final class VoiceStore: ObservableObject {
     func saveVoice(from source: URL, name: String, transcript: String?, language: String) throws -> Double {
         var samples = try AudioFileLoader.load(url: source, targetSampleRate: Self.sampleRate)
         samples = Self.trimSilence(samples, sampleRate: Self.sampleRate)
+        // Shorten long pauses inside the clip, as OmniVoice's own preparation does.
+        samples = Self.shortenPauses(samples, sampleRate: Self.sampleRate)
         let seconds = Double(samples.count) / Double(Self.sampleRate)
-        if seconds < 5 { throw VoiceError.tooShort(seconds) }
-        // Keep up to 45 s: enough for the whole statement, so it still matches its transcript.
-        samples = Array(samples.prefix(45 * Self.sampleRate))
+        if seconds < 3 { throw VoiceError.tooShort(seconds) }
+        // Cutting a clip would stop it matching its transcript, so ask for a shorter one instead.
+        if seconds > Self.maxSeconds { throw VoiceError.tooLong(seconds) }
         let peak = samples.map { abs($0) }.max() ?? 1
         if peak > 0 { samples = samples.map { $0 * (0.95 / peak) } }
 
         let url = voicesDir.appendingPathComponent(Self.cleanName(name) + ".wav")
         try? FileManager.default.removeItem(at: url)
         try WAVWriter.write(samples: samples, sampleRate: Self.sampleRate, to: url)
-        // A clip cut short no longer matches the full statement, so drop the transcript then.
-        let info = VoiceInfo(transcript: seconds > 45 ? nil : transcript, language: language)
+        let cleanTranscript = transcript?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let info = VoiceInfo(transcript: (cleanTranscript?.isEmpty ?? true) ? nil : cleanTranscript,
+                             language: language)
         try JSONEncoder().encode(info).write(to: url.deletingPathExtension().appendingPathExtension("json"))
         refresh()
-        return min(seconds, 45)
+        return seconds
     }
 
     func delete(_ voice: Voice) {
@@ -120,6 +137,30 @@ final class VoiceStore: ObservableObject {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH-mm-ss"
         return clipsDir.appendingPathComponent("\(voiceName) \(f.string(from: Date())).wav")
+    }
+
+    /// Any pause longer than `keepMs` inside the clip is shortened to `keepMs`
+    /// (OmniVoice's `remove_silence` does the same before cloning).
+    static func shortenPauses(_ s: [Float], sampleRate: Int, keepMs: Int = 200) -> [Float] {
+        let frame = sampleRate / 100                 // 10 ms
+        guard s.count > frame * 10 else { return s }
+        let peak = s.map { abs($0) }.max() ?? 0
+        let threshold = max(peak * 0.04, 0.003)
+        let keepFrames = keepMs / 10
+        var out: [Float] = []
+        out.reserveCapacity(s.count)
+        var quietRun = 0
+        var i = 0
+        while i < s.count {
+            let end = min(i + frame, s.count)
+            var sum: Float = 0
+            for j in i..<end { sum += s[j] * s[j] }
+            let quiet = (sum / Float(end - i)).squareRoot() <= threshold
+            quietRun = quiet ? quietRun + 1 : 0
+            if quietRun <= keepFrames { out.append(contentsOf: s[i..<end]) }
+            i = end
+        }
+        return out
     }
 
     /// Cuts quiet sections from the start and end (simple loudness gate on 20 ms frames).

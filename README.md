@@ -18,7 +18,7 @@ Read a short statement, then type anything and hear it in your own voice, in Eng
 **Needs:** iPhone 15 Pro or newer (8 GB memory), iOS 18+. Each model is a one-time download of about 2 GB, and only one is kept in memory at a time.
 
 **Tabs:**
-- **My Voice:** pick the English or Cymraeg statement, read it, and save. You can also import a recording from Files.
+- **My Voice:** pick the English or Cymraeg statement (about 10 seconds), read it, and save. You can also import a 5–15 second recording from Files and type what it says.
 - **Speak:** pick the model, voice, language and text, then Generate.
 - **Clips:** everything you've made. It's also in the Files app under On My iPhone > Voice Cloner.
 

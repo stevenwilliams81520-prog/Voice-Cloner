@@ -26,6 +26,7 @@ struct CaptureView: View {
     @State private var statement: Statement = .english
     @State private var name = "Steven"
     @State private var importedIsStatement = true
+    @State private var importedTranscript = ""
     @State private var message: String?
     @State private var importing = false
 
@@ -44,8 +45,8 @@ struct CaptureView: View {
                 } header: {
                     Text("Read this out loud")
                 } footer: {
-                    Text("Quiet room, normal voice, phone about a hand's width from your mouth. Read it all the way through. "
-                         + "Record the Cymraeg statement too if you want to speak Welsh in your own voice without an English accent.")
+                    Text("About 10 seconds. Quiet room, your normal voice, phone a hand's width from your mouth, and read it exactly as written. "
+                         + "Record the Cymraeg one too so Welsh comes out in your own accent.")
                 }
 
                 Section {
@@ -87,13 +88,17 @@ struct CaptureView: View {
 
                 Section {
                     Toggle("The recording is the statement above", isOn: $importedIsStatement)
+                    if !importedIsStatement {
+                        TextField("Type exactly what the recording says", text: $importedTranscript, axis: .vertical)
+                            .lineLimit(2...5)
+                    }
                     Button {
                         importing = true
                     } label: {
                         Label("Use a recording from Files", systemImage: "folder")
                     }
                 } footer: {
-                    Text("For example, a recording made with the Windows version. Leave the switch on if it's you reading the statement shown above.")
+                    Text("For example, one made with the Windows version. It should be 5–15 seconds of you speaking in the language picked above.")
                 }
 
                 if let message {
@@ -106,8 +111,13 @@ struct CaptureView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(v.name)
-                                    Text(v.language == "cy" ? "Cymraeg" : (v.language == "en" ? "English" : v.language))
-                                        .font(.caption).foregroundStyle(.secondary)
+                                    if v.tooLong {
+                                        Text("Too long for the voice models. Delete it and record again.")
+                                            .font(.caption).foregroundStyle(.orange)
+                                    } else {
+                                        Text(String(format: "%@ · %.0f s", v.language == "cy" ? "Cymraeg" : (v.language == "en" ? "English" : v.language), v.seconds))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer()
                                 Button {
@@ -140,7 +150,7 @@ struct CaptureView: View {
                 guard case .success(let url) = result else { return }
                 let ok = url.startAccessingSecurityScopedResource()
                 defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                save(url, transcript: importedIsStatement ? statement.text : nil)
+                save(url, transcript: importedIsStatement ? statement.text : importedTranscript)
             }
         }
     }
@@ -151,7 +161,7 @@ struct CaptureView: View {
                                             language: statement.rawValue)
             let n = VoiceStore.cleanName(name)
             var text = String(format: "Saved \"%@\" (%.0f seconds). Go to the Speak tab to try it.", n, secs)
-            if secs < 10 { text += " A longer clip (20–40 s) usually sounds closer to you." }
+            if secs < 5 { text += " A slightly longer clip (around 10 seconds) usually sounds closer to you." }
             message = text
         } catch {
             message = error.localizedDescription

@@ -150,26 +150,53 @@ def safe_name(name):
     return name or "My voice"
 
 
-def save_voice(audio_path, name, statement, is_statement):
+MAX_REF_SECONDS = 20   # OmniVoice clones best from 3-10 s; Chatterbox only uses ~10 s anyway
+
+
+def shorten_pauses(y, sr, keep=0.2, top_db=35):
+    """Trim the ends and shorten any pause inside the clip to `keep` seconds
+    (OmniVoice's own remove_silence does the same)."""
+    parts = librosa.effects.split(y, top_db=top_db)
+    if len(parts) == 0:
+        return y
+    gap, pad = int(keep * sr), int(0.1 * sr)
+    out = [np.zeros(0, dtype=y.dtype)]
+    start0 = max(0, parts[0][0] - pad)
+    out.append(y[start0:parts[0][0]])
+    for i, (a, b) in enumerate(parts):
+        out.append(y[a:b])
+        if i + 1 < len(parts):
+            out.append(y[b:min(parts[i + 1][0], b + gap)])
+    out.append(y[parts[-1][1]:parts[-1][1] + pad])
+    return np.concatenate(out)
+
+
+def voice_seconds(name):
+    p = os.path.join(VOICES_DIR, f"{name}.wav")
+    return sf.info(p).duration if os.path.exists(p) else 0
+
+
+def save_voice(audio_path, name, statement, is_statement, typed_text):
     if not audio_path:
         return "Record or upload a clip first.", gr.update()
     y, sr = librosa.load(audio_path, sr=None, mono=True)
-    y, _ = librosa.effects.trim(y, top_db=35)          # cut silence at start/end
+    y = shorten_pauses(y, sr)
     dur = len(y) / sr
-    if dur < 5:
-        return f"That clip is only {dur:.1f}s after trimming. Aim for 20-40 seconds.", gr.update()
+    if dur < 3:
+        return f"That clip is only {dur:.1f}s of speech. Read the whole statement (about 10 seconds).", gr.update()
+    if dur > MAX_REF_SECONDS:
+        return (f"That clip is {dur:.0f}s of speech. The models work best with 5-15 seconds, "
+                "so record just the statement or use a shorter clip."), gr.update()
     peak = np.max(np.abs(y)) or 1.0
     y = 0.95 * y / peak
-    cut = dur > 45
-    if cut:
-        y = y[: int(45 * sr)]
     name = safe_name(name)
     lang, text = STATEMENTS[statement]
+    transcript = text if is_statement else ((typed_text or "").strip() or None)
     sf.write(os.path.join(VOICES_DIR, name + ".wav"), y, sr)
     with open(os.path.join(VOICES_DIR, name + ".json"), "w", encoding="utf-8") as f:
-        json.dump({"transcript": text if (is_statement and not cut) else None, "language": lang}, f, ensure_ascii=False)
-    tip = "" if dur >= 10 else " (works, but 20-40 s usually sounds closer)"
-    return f"Saved voice '{name}' ({min(dur, 45):.1f}s, {statement}){tip}.", gr.update(choices=list_voices(), value=name)
+        json.dump({"transcript": transcript, "language": lang}, f, ensure_ascii=False)
+    note = "" if transcript else " No transcript, so this voice works with Chatterbox only."
+    return f"Saved voice '{name}' ({dur:.1f}s, {statement}).{note}", gr.update(choices=list_voices(), value=name)
 
 
 def delete_voice(name):
@@ -218,6 +245,10 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
     t0 = time.time()
 
     if model_kind == OMNI:
+        if voice_seconds(voice) > MAX_REF_SECONDS + 0.5:
+            raise gr.Error("This voice was saved from the old, long statement. Delete it and record the new ~10 second statement.")
+        if not info.get("transcript"):
+            raise gr.Error("OmniVoice needs to know what the voice recording says. Record the statement, or upload again and type what it says.")
         progress(0.05, desc="Starting OmniVoice (first time downloads the model)...")
         res = omni.request({"text": text, "ref_audio": ref, "ref_text": info.get("transcript"),
                             "language": language, "speed": speed, "num_step": int(steps), "out": out_path})
@@ -280,12 +311,13 @@ with gr.Blocks(title="Voice Cloner") as demo:
                 "Only clone voices you have permission to use.")
 
     with gr.Tab("1. Capture your voice"):
-        gr.Markdown("Read the statement out loud in your normal voice: quiet room, mic a hand's width away, "
-                    "no music or TV. Record the **Cymraeg** one too if you want Welsh in your own accent.")
+        gr.Markdown("Read the statement (about 10 seconds) exactly as written, in your normal voice: quiet room, "
+                    "mic a hand's width away, no music or TV. Record the **Cymraeg** one too so Welsh comes out in your own accent.")
         stmt = gr.Radio(list(STATEMENTS), value="English", label="Statement")
-        stmt_text = gr.Textbox(value=STATEMENTS["English"][1], label="Statement to read", lines=7, interactive=False)
+        stmt_text = gr.Textbox(value=STATEMENTS["English"][1], label="Statement to read", lines=3, interactive=False)
         rec = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Record or upload (wav/mp3/m4a)")
         is_stmt = gr.Checkbox(value=True, label="The recording is me reading the statement above")
+        typed = gr.Textbox(label="Otherwise, type exactly what the recording says", lines=2, visible=False)
         vname = gr.Textbox(label="Voice name", value="Steven")
         save_btn = gr.Button("Save voice", variant="primary")
         save_msg = gr.Markdown()
@@ -318,7 +350,8 @@ with gr.Blocks(title="Voice Cloner") as demo:
     stmt.change(lambda s: STATEMENTS[s][1], stmt, stmt_text)
     stmt.change(lambda s, n: (n if n.endswith("Cymraeg") else f"{n} Cymraeg") if s == "Cymraeg"
                 else (n[:-8] if n.endswith(" Cymraeg") else n), [stmt, vname], vname)
-    save_btn.click(save_voice, [rec, vname, stmt, is_stmt], [save_msg, voice_dd])
+    is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed)
+    save_btn.click(save_voice, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd])
     refresh.click(lambda: gr.update(choices=list_voices()), None, voice_dd)
     del_btn.click(delete_voice, voice_dd, [save_msg, voice_dd])
     voice_dd.change(on_voice_change, [voice_dd, model_dd], [ref_preview, lang_dd])

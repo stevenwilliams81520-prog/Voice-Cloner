@@ -136,6 +136,10 @@ final class CloneEngine: ObservableObject {
         if !isReady(kind) { await load(kind) }
         guard isReady(kind), let box else { throw CloneError.notReady }
 
+        if kind == .omnivoice {
+            if voice.tooLong { throw CloneError.voiceTooLong }
+            if voice.transcript == nil { throw CloneError.noTranscript }
+        }
         let chunks = Self.splitIntoChunks(text)
         guard !chunks.isEmpty else { throw CloneError.noText }
         let reference = try AudioFileLoader.load(url: voice.url, targetSampleRate: 24000)
@@ -213,9 +217,13 @@ final class CloneEngine: ObservableObject {
 }
 
 enum CloneError: LocalizedError {
-    case notReady, noText
+    case notReady, noText, voiceTooLong, noTranscript
     var errorDescription: String? {
         switch self {
+        case .voiceTooLong:
+            return "This voice was saved from the old, long statement. OmniVoice copies voices best from about 10 seconds, so delete it on the My Voice tab and record the new statement."
+        case .noTranscript:
+            return "OmniVoice needs to know what the voice recording says. Record the statement on the My Voice tab, or import the clip again and type what it says."
         case .notReady: return "The voice model isn't loaded yet."
         case .noText: return "Type something for it to say."
         }

@@ -16,6 +16,6 @@ The first OmniVoice generate downloads the model (a few GB) and loads it in the 
 - **Chatterbox / Turbo / Multilingual:** expressive English (Turbo is faster), plus 23 languages in Multilingual.
 
 ## Tips
-- 20-40 s of clean speech is ideal. Avoid echo, music and TV.
+- The statement takes about 10 seconds, which is the length the models like best (5-15 s). Clips over 20 s are refused. Avoid echo, music and TV.
 - Read the way you want it to sound.
 - In Chatterbox, set a Seed to repeat a take you like.
