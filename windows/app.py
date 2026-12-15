@@ -43,8 +43,15 @@ def read(name):
 _S = json.loads(read("statements.json"))
 STMT_LANGS = {l["code"]: l for l in _S["languages"]}
 # Menu entries grouped by family and branch, e.g. "Celtic › Brythonic › Cymraeg (Welsh)".
-STMT_LANG_CHOICES = [("English", "en")] + [
-    (f'{l["family"]} › {l["branch"]} › {l["native"]} ({l["english"]})', l["code"]) for l in _S["languages"]]
+# English is listed with its closest relative, Frisian (Germanic › Anglo-Frisian).
+_EG = _S.get("englishGroup") or {}
+STMT_LANG_CHOICES = []
+for _l in _S["languages"]:
+    if _EG and (_l["family"], _l["branch"]) == (_EG["family"], _EG["branch"]) and ("en" not in [c for _, c in STMT_LANG_CHOICES]):
+        STMT_LANG_CHOICES.append((f'{_EG["family"]} › {_EG["branch"]} › English', "en"))
+    STMT_LANG_CHOICES.append((f'{_l["family"]} › {_l["branch"]} › {_l["native"]} ({_l["english"]})', _l["code"]))
+if "en" not in [c for _, c in STMT_LANG_CHOICES]:
+    STMT_LANG_CHOICES.insert(0, ("English", "en"))
 
 
 def stmt_key(lang, mode):

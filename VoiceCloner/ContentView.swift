@@ -59,9 +59,10 @@ struct CaptureView: View {
             Form {
                 Section {
                     Picker("Language", selection: $statementLanguage) {
-                        Text("English").tag("en")
                         ForEach(Statement.groups) { group in
                             Section(group.title) {
+                                // English sits with its closest relative, Frisian (Anglo-Frisian).
+                                if group.title == Statement.englishGroupTitle { Text("English").tag("en") }
                                 ForEach(group.languages) { Text($0.menuTitle).tag($0.code) }
                             }
                         }

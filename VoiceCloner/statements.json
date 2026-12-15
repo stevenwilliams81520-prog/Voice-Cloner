@@ -4,6 +4,251 @@
   "mixedEnglish": "Hello, my name is Steven, and this is my natural speaking voice.",
   "languages": [
     {
+      "code": "fy",
+      "english": "West Frisian",
+      "native": "Frysk",
+      "family": "Germanic",
+      "branch": "Anglo-Frisian",
+      "statement": "Hallo, ik hjit Steven, en dit is myn natuerlike stim. Op in stille moarn yn desimber waaide de wyn oer de berch.",
+      "sounds": [
+        {
+          "word": "goed",
+          "ipa": "/ɡuət/",
+          "hint": "oe: 'oo' gliding into a short 'uh'"
+        },
+        {
+          "word": "stien",
+          "ipa": "/stiən/",
+          "hint": "ie: 'ee' gliding into a short 'uh'"
+        },
+        {
+          "word": "Fryslân",
+          "ipa": "/ˈfrislɔːn/",
+          "hint": "â: a long 'aw'; a lightly rolled 'r'"
+        },
+        {
+          "word": "brêge",
+          "ipa": "/ˈbrɛːɣə/",
+          "hint": "g between vowels: a soft gargled 'g'"
+        },
+        {
+          "word": "tsiis",
+          "ipa": "/tsiːs/",
+          "hint": "ts at the start, as in 'cats'; it means 'cheese'"
+        }
+      ]
+    },
+    {
+      "code": "de",
+      "english": "German",
+      "native": "Deutsch",
+      "family": "Germanic",
+      "branch": "West Germanic",
+      "statement": "Hallo, ich heiße Steven, und das ist meine natürliche Stimme. An einem ruhigen Morgen im Dezember wehte der Wind über den Berg.",
+      "sounds": [
+        {
+          "word": "ich",
+          "ipa": "/ɪç/",
+          "hint": "ch after i or e: a hissed 'h', like the start of 'huge'"
+        },
+        {
+          "word": "Buch",
+          "ipa": "/buːx/",
+          "hint": "ch after u, o or a: the throaty sound in Scottish 'loch'"
+        },
+        {
+          "word": "über",
+          "ipa": "/ˈyːbɐ/",
+          "hint": "ü: say 'ee' with rounded lips"
+        },
+        {
+          "word": "schön",
+          "ipa": "/ʃøːn/",
+          "hint": "ö: say 'ay' with rounded lips"
+        },
+        {
+          "word": "rot",
+          "ipa": "/ʁoːt/",
+          "hint": "r: gargled at the back of the throat"
+        }
+      ]
+    },
+    {
+      "code": "nl",
+      "english": "Dutch",
+      "native": "Nederlands",
+      "family": "Germanic",
+      "branch": "West Germanic",
+      "statement": "Hallo, ik heet Steven, en dit is mijn natuurlijke stem. Op een rustige ochtend in december waaide de wind over de berg.",
+      "sounds": [
+        {
+          "word": "goed",
+          "ipa": "/ɣut/",
+          "hint": "g: a throaty sound like 'loch', said softly"
+        },
+        {
+          "word": "schip",
+          "ipa": "/sxɪp/",
+          "hint": "sch: 's' straight into the throaty 'ch'"
+        },
+        {
+          "word": "huis",
+          "ipa": "/ɦœys/",
+          "hint": "ui: 'uh' gliding into a rounded 'ee'"
+        },
+        {
+          "word": "uur",
+          "ipa": "/yːr/",
+          "hint": "uu: say 'ee' with rounded lips"
+        },
+        {
+          "word": "mijn",
+          "ipa": "/mɛi̯n/",
+          "hint": "ij: like 'ay' in 'day', starting more open"
+        }
+      ]
+    },
+    {
+      "code": "sv",
+      "english": "Swedish",
+      "native": "Svenska",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Hej, jag heter Steven, och det här är min naturliga röst. En stilla morgon i december blåste vinden över berget.",
+      "sounds": [
+        {
+          "word": "sju",
+          "ipa": "/ɧʉː/",
+          "hint": "sj: a breathy 'hw' and 'sh' at once"
+        },
+        {
+          "word": "kjol",
+          "ipa": "/ɕuːl/",
+          "hint": "kj: a soft 'sh', with the tongue raised further back"
+        },
+        {
+          "word": "hus",
+          "ipa": "/hʉːs/",
+          "hint": "u: an 'oo' said with the tongue forward"
+        },
+        {
+          "word": "yta",
+          "ipa": "/ˈyːta/",
+          "hint": "y: say 'ee' with tightly rounded lips"
+        },
+        {
+          "word": "röst",
+          "ipa": "/rœst/",
+          "hint": "ö: say 'eh' with rounded lips"
+        }
+      ]
+    },
+    {
+      "code": "no",
+      "english": "Norwegian",
+      "native": "Norsk",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Hei, jeg heter Steven, og dette er min naturlige stemme. En stille morgen i desember blåste vinden over fjellet.",
+      "sounds": [
+        {
+          "word": "kjøre",
+          "ipa": "/ˈçøːrə/",
+          "hint": "kj: a hissed 'h', like the start of 'huge'; ø: 'ay' with rounded lips"
+        },
+        {
+          "word": "sju",
+          "ipa": "/ʂʉː/",
+          "hint": "sj: 'sh' with the tongue curled back"
+        },
+        {
+          "word": "hus",
+          "ipa": "/hʉːs/",
+          "hint": "u: an 'oo' said with the tongue forward"
+        },
+        {
+          "word": "lys",
+          "ipa": "/lyːs/",
+          "hint": "y: say 'ee' with rounded lips"
+        },
+        {
+          "word": "fjell",
+          "ipa": "/fjɛl/",
+          "hint": "fj: 'f' straight into 'y'"
+        }
+      ]
+    },
+    {
+      "code": "da",
+      "english": "Danish",
+      "native": "Dansk",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Hej, jeg hedder Steven, og dette er min naturlige stemme. En stille morgen i december blæste vinden over bjerget.",
+      "sounds": [
+        {
+          "word": "rød",
+          "ipa": "/ʁœðˀ/",
+          "hint": "r: gargled; d after a vowel: a soft 'th' as in 'this'; ˀ: a little catch in the voice"
+        },
+        {
+          "word": "grød",
+          "ipa": "/ɡʁœðˀ/",
+          "hint": "as rød, with a 'g' in front"
+        },
+        {
+          "word": "hund",
+          "ipa": "/hunˀ/",
+          "hint": "the 'd' is silent; end with a little catch in the voice (stød)"
+        },
+        {
+          "word": "mad",
+          "ipa": "/mæð/",
+          "hint": "d after a vowel: a soft 'th' as in 'this'"
+        },
+        {
+          "word": "øl",
+          "ipa": "/øl/",
+          "hint": "ø: say 'ay' with rounded lips"
+        }
+      ]
+    },
+    {
+      "code": "is",
+      "english": "Icelandic",
+      "native": "Íslenska",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Halló, ég heiti Steven, og þetta er röddin mín. Einn rólegan morgun í desember blés vindurinn yfir fjallið.",
+      "sounds": [
+        {
+          "word": "fjall",
+          "ipa": "/fjatl̥/",
+          "hint": "ll: said like 'tl', with the 'l' breathy"
+        },
+        {
+          "word": "sæll",
+          "ipa": "/saitl̥/",
+          "hint": "æ: like 'eye'; ll: 'tl' with a breathy 'l'"
+        },
+        {
+          "word": "Ísland",
+          "ipa": "/ˈistlant/",
+          "hint": "sl: a 't' slips in between, 'istlant'"
+        },
+        {
+          "word": "hver",
+          "ipa": "/kʰvɛːr/",
+          "hint": "hv: said like 'kv'; r: a rolled 'r'"
+        },
+        {
+          "word": "mjólk",
+          "ipa": "/mjou̯l̥k/",
+          "hint": "ó: like 'oh'; l before k: breathy"
+        }
+      ]
+    },
+    {
       "code": "cy",
       "english": "Welsh",
       "native": "Cymraeg",
@@ -387,216 +632,10 @@
           "hint": "unstressed a and e: a weak 'uh'"
         }
       ]
-    },
-    {
-      "code": "de",
-      "english": "German",
-      "native": "Deutsch",
-      "family": "Germanic",
-      "branch": "West Germanic",
-      "statement": "Hallo, ich heiße Steven, und das ist meine natürliche Stimme. An einem ruhigen Morgen im Dezember wehte der Wind über den Berg.",
-      "sounds": [
-        {
-          "word": "ich",
-          "ipa": "/ɪç/",
-          "hint": "ch after i or e: a hissed 'h', like the start of 'huge'"
-        },
-        {
-          "word": "Buch",
-          "ipa": "/buːx/",
-          "hint": "ch after u, o or a: the throaty sound in Scottish 'loch'"
-        },
-        {
-          "word": "über",
-          "ipa": "/ˈyːbɐ/",
-          "hint": "ü: say 'ee' with rounded lips"
-        },
-        {
-          "word": "schön",
-          "ipa": "/ʃøːn/",
-          "hint": "ö: say 'ay' with rounded lips"
-        },
-        {
-          "word": "rot",
-          "ipa": "/ʁoːt/",
-          "hint": "r: gargled at the back of the throat"
-        }
-      ]
-    },
-    {
-      "code": "nl",
-      "english": "Dutch",
-      "native": "Nederlands",
-      "family": "Germanic",
-      "branch": "West Germanic",
-      "statement": "Hallo, ik heet Steven, en dit is mijn natuurlijke stem. Op een rustige ochtend in december waaide de wind over de berg.",
-      "sounds": [
-        {
-          "word": "goed",
-          "ipa": "/ɣut/",
-          "hint": "g: a throaty sound like 'loch', said softly"
-        },
-        {
-          "word": "schip",
-          "ipa": "/sxɪp/",
-          "hint": "sch: 's' straight into the throaty 'ch'"
-        },
-        {
-          "word": "huis",
-          "ipa": "/ɦœys/",
-          "hint": "ui: 'uh' gliding into a rounded 'ee'"
-        },
-        {
-          "word": "uur",
-          "ipa": "/yːr/",
-          "hint": "uu: say 'ee' with rounded lips"
-        },
-        {
-          "word": "mijn",
-          "ipa": "/mɛi̯n/",
-          "hint": "ij: like 'ay' in 'day', starting more open"
-        }
-      ]
-    },
-    {
-      "code": "sv",
-      "english": "Swedish",
-      "native": "Svenska",
-      "family": "Germanic",
-      "branch": "North Germanic",
-      "statement": "Hej, jag heter Steven, och det här är min naturliga röst. En stilla morgon i december blåste vinden över berget.",
-      "sounds": [
-        {
-          "word": "sju",
-          "ipa": "/ɧʉː/",
-          "hint": "sj: a breathy 'hw' and 'sh' at once"
-        },
-        {
-          "word": "kjol",
-          "ipa": "/ɕuːl/",
-          "hint": "kj: a soft 'sh', with the tongue raised further back"
-        },
-        {
-          "word": "hus",
-          "ipa": "/hʉːs/",
-          "hint": "u: an 'oo' said with the tongue forward"
-        },
-        {
-          "word": "yta",
-          "ipa": "/ˈyːta/",
-          "hint": "y: say 'ee' with tightly rounded lips"
-        },
-        {
-          "word": "röst",
-          "ipa": "/rœst/",
-          "hint": "ö: say 'eh' with rounded lips"
-        }
-      ]
-    },
-    {
-      "code": "no",
-      "english": "Norwegian",
-      "native": "Norsk",
-      "family": "Germanic",
-      "branch": "North Germanic",
-      "statement": "Hei, jeg heter Steven, og dette er min naturlige stemme. En stille morgen i desember blåste vinden over fjellet.",
-      "sounds": [
-        {
-          "word": "kjøre",
-          "ipa": "/ˈçøːrə/",
-          "hint": "kj: a hissed 'h', like the start of 'huge'; ø: 'ay' with rounded lips"
-        },
-        {
-          "word": "sju",
-          "ipa": "/ʂʉː/",
-          "hint": "sj: 'sh' with the tongue curled back"
-        },
-        {
-          "word": "hus",
-          "ipa": "/hʉːs/",
-          "hint": "u: an 'oo' said with the tongue forward"
-        },
-        {
-          "word": "lys",
-          "ipa": "/lyːs/",
-          "hint": "y: say 'ee' with rounded lips"
-        },
-        {
-          "word": "fjell",
-          "ipa": "/fjɛl/",
-          "hint": "fj: 'f' straight into 'y'"
-        }
-      ]
-    },
-    {
-      "code": "da",
-      "english": "Danish",
-      "native": "Dansk",
-      "family": "Germanic",
-      "branch": "North Germanic",
-      "statement": "Hej, jeg hedder Steven, og dette er min naturlige stemme. En stille morgen i december blæste vinden over bjerget.",
-      "sounds": [
-        {
-          "word": "rød",
-          "ipa": "/ʁœðˀ/",
-          "hint": "r: gargled; d after a vowel: a soft 'th' as in 'this'; ˀ: a little catch in the voice"
-        },
-        {
-          "word": "grød",
-          "ipa": "/ɡʁœðˀ/",
-          "hint": "as rød, with a 'g' in front"
-        },
-        {
-          "word": "hund",
-          "ipa": "/hunˀ/",
-          "hint": "the 'd' is silent; end with a little catch in the voice (stød)"
-        },
-        {
-          "word": "mad",
-          "ipa": "/mæð/",
-          "hint": "d after a vowel: a soft 'th' as in 'this'"
-        },
-        {
-          "word": "øl",
-          "ipa": "/øl/",
-          "hint": "ø: say 'ay' with rounded lips"
-        }
-      ]
-    },
-    {
-      "code": "is",
-      "english": "Icelandic",
-      "native": "Íslenska",
-      "family": "Germanic",
-      "branch": "North Germanic",
-      "statement": "Halló, ég heiti Steven, og þetta er röddin mín. Einn rólegan morgun í desember blés vindurinn yfir fjallið.",
-      "sounds": [
-        {
-          "word": "fjall",
-          "ipa": "/fjatl̥/",
-          "hint": "ll: said like 'tl', with the 'l' breathy"
-        },
-        {
-          "word": "sæll",
-          "ipa": "/saitl̥/",
-          "hint": "æ: like 'eye'; ll: 'tl' with a breathy 'l'"
-        },
-        {
-          "word": "Ísland",
-          "ipa": "/ˈistlant/",
-          "hint": "sl: a 't' slips in between, 'istlant'"
-        },
-        {
-          "word": "hver",
-          "ipa": "/kʰvɛːr/",
-          "hint": "hv: said like 'kv'; r: a rolled 'r'"
-        },
-        {
-          "word": "mjólk",
-          "ipa": "/mjou̯l̥k/",
-          "hint": "ó: like 'oh'; l before k: breathy"
-        }
-      ]
     }
-  ]
+  ],
+  "englishGroup": {
+    "family": "Germanic",
+    "branch": "Anglo-Frisian"
+  }
 }

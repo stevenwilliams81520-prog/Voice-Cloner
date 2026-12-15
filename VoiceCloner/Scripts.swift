@@ -21,9 +21,11 @@ struct StatementLanguage: Decodable, Identifiable, Hashable {
 }
 
 private struct StatementFile: Decodable {
+    struct Group: Decodable { let family: String; let branch: String }
     let english: String
     let mixedEnglish: String
     let languages: [StatementLanguage]
+    let englishGroup: Group?
 }
 
 private let statementFile: StatementFile = {
@@ -34,7 +36,7 @@ private let statementFile: StatementFile = {
         return StatementFile(
             english: "Hello, my name is Steven, and this is my natural speaking voice.",
             mixedEnglish: "Hello, my name is Steven, and this is my natural speaking voice.",
-            languages: [])
+            languages: [], englishGroup: nil)
     }
     return file
 }()
@@ -49,6 +51,11 @@ struct Statement: Hashable, Identifiable {
 
     static let english = Statement(language: "en", mixed: false)
     static var languages: [StatementLanguage] { statementFile.languages }
+
+    /// The menu group English is listed in, e.g. "Germanic › Anglo-Frisian".
+    static var englishGroupTitle: String {
+        statementFile.englishGroup.map { "\($0.family) › \($0.branch)" } ?? ""
+    }
 
     /// Languages grouped for the menu, e.g. "Celtic › Brythonic", in file order.
     struct Group: Identifiable { let title: String; let languages: [StatementLanguage]; var id: String { title } }
