@@ -14,6 +14,8 @@ Read a short statement, then type anything and hear it in your own voice, in Eng
 
 **Native accent (languages you don't speak):** add a 5–15 s clip of a native speaker plus what they say (My Voice → *Languages you don't speak*). On Speak, choose OmniVoice, the language and **Accent: Native speaker**. OmniVoice speaks with the native speaker's pronunciation, then Chatterbox's voice converter turns it into your voice. Celtic languages first: Gaeilge (Irish), Brezhoneg (Breton), Kernewek (Cornish), Gaelg (Manx), and Cymraeg. Scottish Gaelic isn't supported by OmniVoice. Free native clips: Mozilla Common Voice (public domain), or a native speaker you know, with their permission.
 
+**Clear speech (e.g. if you have a lisp):** add a 5–15 s clip of a clear English speaker (My Voice → *Add a speaker's clip*, language English), ideally with an accent like yours. On Speak, choose OmniVoice, English and **Accent: Clear speech**. Their pronunciation is used and the voice is converted to yours. Free clips: Mozilla Common Voice or LibriVox (public domain).
+
 **Files are never overwritten.** Names look like `Steven (Cymraeg)`. Rename by swiping left (the language in brackets stays fixed), and deleting asks first.
 
 **Statements:** on My Voice, pick a language from the menu: English, Cymraeg (Welsh), Gaeilge (Irish), Brezhoneg (Breton), Kernewek (Cornish) or Gaelg (Manx). (more Romance and Germanic languages are in the menu too, grouped by family and branch, e.g. Celtic › Brythonic). Then choose the statement in full, or **<language> + English**: an English sentence followed by five words with that language's own sounds, each recorded separately with IPA and tips, then joined. All the wording is in `VoiceCloner/statements.json`, shared with the Windows app.

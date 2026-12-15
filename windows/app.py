@@ -336,7 +336,7 @@ def join_and_save(name, key, *paths):
 
 
 CELTIC = ["ga", "br", "kw", "gv", "cy"]
-NATIVE_LANGS = [(f"{lang_label(c)} - {_by_id[c]}", c) for c in CELTIC] + [
+NATIVE_LANGS = [("English (for clear speech)", "en")] + [(f"{lang_label(c)} - {_by_id[c]}", c) for c in CELTIC] + [
     (n, c) for n, c in OMNI_LANGS if c not in CELTIC and c != "en"]
 
 
@@ -356,8 +356,8 @@ def save_native(audio_path, language, name, transcript):
     sf.write(os.path.join(VOICES_DIR, stem + ".wav"), y, sr)
     with open(os.path.join(VOICES_DIR, stem + ".json"), "w", encoding="utf-8") as f:
         json.dump({"transcript": transcript.strip(), "language": language, "native": True}, f, ensure_ascii=False)
-    return (f"Saved native clip '{stem}' ({dur:.1f}s). On the Speak tab choose OmniVoice, the language, "
-            "and Accent: Native speaker."), gr.update(choices=list_voices(native=True), value=stem)
+    return (f"✅ Saved speaker clip '{stem}' ({dur:.1f}s). On the Speak tab choose OmniVoice, the language, "
+            "and Pronunciation: Native speaker / clear speech."), gr.update(choices=list_voices(native=True), value=stem)
 
 
 def delete_voice(name):
@@ -436,7 +436,9 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
         # Step 1: native pronunciation (OmniVoice cloning the native speaker),
         # Step 2: Chatterbox voice conversion into your voice. Done per sentence group.
         if not native:
-            raise gr.Error(f"Add a native speaker clip for {lang_label(language)} on the first tab, then pick it here.")
+            raise gr.Error("Add a clear English speaker's clip on the first tab (language: English), then pick it here."
+                           if language == "en" else
+                           f"Add a native speaker clip for {lang_label(language)} on the first tab, then pick it here.")
         ninfo = voice_info(native)
         nref = os.path.join(VOICES_DIR, f"{native}.wav")
         chunks = split_text(text)
@@ -553,19 +555,21 @@ with gr.Blocks(title="Voice Cloner") as demo:
         save_btn = gr.Button("Save voice", variant="primary")
         save_msg = gr.Markdown()
 
-        with gr.Accordion("Languages you don't speak: add a native speaker clip", open=False):
-            gr.Markdown("For Irish, Breton, Cornish, Manx and others. Upload **5-15 seconds of one native speaker** and type "
-                        "exactly what they say. The app uses it for pronunciation, then turns the voice into yours. "
-                        "Get clips from a native-speaking friend or tutor (with permission), or the free public-domain "
-                        "recordings from Mozilla Common Voice (commonvoice.mozilla.org).")
+        with gr.Accordion("Clear speech & languages you don't speak: add a speaker's clip", open=False):
+            gr.Markdown("Upload **5-15 seconds of one speaker** and type exactly what they say. The app uses their "
+                        "pronunciation, then turns the voice into yours.\n\n"
+                        "* **Clear speech** (e.g. without a lisp): choose **English** and a clear English speaker, ideally with an accent like yours.\n"
+                        "* **Other languages:** a native speaker of that language.\n\n"
+                        "Clips: a friend, family member or tutor (with permission), or free public-domain recordings from "
+                        "Mozilla Common Voice (commonvoice.mozilla.org) and, for English, LibriVox audiobooks (librivox.org).")
             n_audio = gr.Audio(sources=["upload", "microphone"], type="filepath", label="Native speaker clip")
             with gr.Row():
-                n_lang = gr.Dropdown(NATIVE_LANGS, value="ga", label="Language")
-                n_name = gr.Textbox(value="Native speaker", label="Name")
+                n_lang = gr.Dropdown(NATIVE_LANGS, value="en", label="Language")
+                n_name = gr.Textbox(value="Clear speaker", label="Name")
             n_text = gr.Textbox(label="Exactly what they say", lines=2)
-            n_save = gr.Button("Save native clip", variant="primary")
+            n_save = gr.Button("Save speaker clip", variant="primary")
             with gr.Row():
-                n_list = gr.Dropdown(choices=list_voices(native=True), label="Saved native clips", scale=4)
+                n_list = gr.Dropdown(choices=list_voices(native=True), label="Saved speaker clips", scale=4)
                 n_del = gr.Button("Delete", scale=0)
             n_msg = gr.Markdown()
 
@@ -585,8 +589,9 @@ with gr.Blocks(title="Voice Cloner") as demo:
             model_dd = gr.Dropdown(MODEL_CHOICES, value=OMNI, label="Model")
             lang_dd = gr.Dropdown(OMNI_LANGS, value="en", label="Language", interactive=True)
         with gr.Row():
-            accent = gr.Radio([MINE, NATIVE], value=MINE, label="Accent (OmniVoice)")
-            native_dd = gr.Dropdown(choices=[], label="Native speaker clip", visible=False)
+            accent = gr.Radio([(MINE, MINE), ("Native speaker / clear speech", NATIVE)], value=MINE,
+                              label="Pronunciation (OmniVoice)")
+            native_dd = gr.Dropdown(choices=[], label="Speaker clip", visible=False)
         with gr.Accordion("OmniVoice controls", open=False, visible=True) as omni_box:
             speed = gr.Slider(0.7, 1.3, value=1.0, step=0.05, label="Speed (1.0 = natural)")
             steps = gr.Slider(12, 48, value=32, step=4, label="Quality steps (higher = better but slower)")

@@ -21,6 +21,9 @@ Pick a language (English, Welsh, Irish, Breton, Cornish, Manx), then the stateme
 ## Native accent (languages you don't speak)
 On tab 1, open **Languages you don't speak** and upload 5-15 s of a native speaker plus exactly what they say. On Speak, choose OmniVoice, the language and **Accent: Native speaker**. OmniVoice speaks with the native pronunciation, then Chatterbox converts it to your voice.
 
+## Clear speech
+If you have a lisp, add a clip of a clear English speaker (language: English) under *Clear speech & languages you don't speak*. On Speak choose OmniVoice, English and **Pronunciation: Native speaker / clear speech**.
+
 ## Files
 Nothing is overwritten: names look like `Steven (Cymraeg)`, with a number added if the name is taken. Rename on the Speak tab; the language in brackets stays fixed.
 

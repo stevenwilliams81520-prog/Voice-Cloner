@@ -155,13 +155,14 @@ struct CaptureView: View {
                     Button {
                         addingNative = true
                     } label: {
-                        Label("Add a native speaker clip", systemImage: "person.wave.2")
+                        Label("Add a speaker's clip", systemImage: "person.wave.2")
                     }
                 } header: {
-                    Text("Languages you don't speak")
+                    Text("Clear speech & languages you don't speak")
                 } footer: {
-                    Text("For Irish, Breton, Cornish, Manx and others: import 5–15 seconds of a native speaker plus what they say. "
-                         + "The app uses it for pronunciation, then turns the voice into yours.")
+                    Text("Import 5–15 seconds of another speaker plus what they say. The app uses their pronunciation, then turns the voice into yours. "
+                         + "For clear speech (for example without a lisp), choose English and a clear English speaker, ideally with an accent like yours. "
+                         + "For Irish, Breton and other languages, use a native speaker.")
                 }
 
                 if !voices.myVoices.isEmpty {
@@ -170,7 +171,7 @@ struct CaptureView: View {
                     }
                 }
                 if !voices.nativeClips.isEmpty {
-                    Section("Native speaker clips") {
+                    Section("Speaker clips (clear speech & native accents)") {
                         ForEach(voices.nativeClips) { voiceRow($0) }
                     }
                 }
@@ -413,20 +414,24 @@ struct SpeakView: View {
                         }
                         if kind == .omnivoice {
                             Picker("Accent", selection: $nativeAccent) {
-                                Text("From my recording").tag(false)
-                                Text("Native speaker").tag(true)
+                                Text("My recording").tag(false)
+                                Text(settings.language == "en" ? "Clear speech" : "Native speaker").tag(true)
                             }
                             .pickerStyle(.segmented)
                         }
                         if nativeMode {
                             if nativeChoices.isEmpty {
-                                Text("No native speaker clip for \(LanguageLabel.of(settings.language)) yet. Add one on the My Voice tab under \"Languages you don't speak\".")
+                                Text(settings.language == "en"
+                                     ? "No clear-speech clip yet. On the My Voice tab, tap \"Add a speaker's clip\", choose English, and import a clear English speaker."
+                                     : "No native speaker clip for \(LanguageLabel.of(settings.language)) yet. Add one on the My Voice tab with \"Add a speaker's clip\".")
                                     .font(.footnote).foregroundStyle(.orange)
                             } else {
                                 Picker("Native speaker", selection: $nativeName) {
                                     ForEach(nativeChoices) { Text($0.displayName).tag(Optional($0.id)) }
                                 }
-                                Text("Pronunciation comes from the native speaker; the voice is then changed to yours. Takes about twice as long.")
+                                Text(settings.language == "en"
+                                     ? "Clear speech: pronunciation comes from the speaker's clip, then the voice is changed to yours. Takes about twice as long."
+                                     : "Pronunciation comes from the native speaker; the voice is then changed to yours. Takes about twice as long.")
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                         } else if let accentNote {
@@ -733,8 +738,8 @@ struct RenameSheet: View {
 struct NativeClipSheet: View {
     @EnvironmentObject var voices: VoiceStore
     @Environment(\.dismiss) private var dismiss
-    @State private var language = "ga"
-    @State private var name = "Native speaker"
+    @State private var language = "en"
+    @State private var name = "Clear speaker"
     @State private var transcript = ""
     @State private var importing = false
     @State private var message: String?
@@ -752,6 +757,8 @@ struct NativeClipSheet: View {
             Form {
                 Section("Language") {
                     Picker("Language", selection: $language) {
+                        Text("English (for clear speech)").tag("en")
+                        Divider()
                         ForEach(Self.celtic, id: \.self) { code in
                             Text(Self.title(code)).tag(code)
                         }
@@ -768,7 +775,9 @@ struct NativeClipSheet: View {
                 } header: {
                     Text("About the clip")
                 } footer: {
-                    Text("5–15 seconds of one native speaker, clear and without music. The words must match the recording exactly.")
+                    Text(language == "en"
+                         ? "5–15 seconds of one clear English speaker, ideally with an accent close to yours, without music. The words must match the recording exactly."
+                         : "5–15 seconds of one native speaker, clear and without music. The words must match the recording exactly.")
                 }
                 Section {
                     Button {
@@ -779,10 +788,10 @@ struct NativeClipSheet: View {
                     .disabled(transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if let message { Text(message).font(.footnote) }
                 } footer: {
-                    Text("Where to find clips: a native-speaking friend or tutor (with their permission), or the free public-domain recordings from Mozilla Common Voice (commonvoice.mozilla.org), which come with their sentences.")
+                    Text("Where to find clips: a friend, family member or tutor (with their permission), or free public-domain recordings: Mozilla Common Voice (commonvoice.mozilla.org) and, for English, LibriVox audiobooks (librivox.org), which come with their text.")
                 }
             }
-            .navigationTitle("Native speaker clip")
+            .navigationTitle("Speaker clip")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
@@ -794,7 +803,7 @@ struct NativeClipSheet: View {
                 do {
                     let (saved, secs) = try voices.saveVoice(from: url, name: name, transcript: transcript,
                                                              language: language, native: true)
-                    message = String(format: "Saved \"%@\" (%.0f s). In the Speak tab, pick OmniVoice, the language, and Accent: Native speaker.", saved, secs)
+                    message = String(format: "Saved \"%@\" (%.0f s). On the Speak tab, pick OmniVoice, the language, and Accent: %@.", saved, secs, language == "en" ? "Clear speech" : "Native speaker")
                     transcript = ""
                 } catch {
                     message = error.localizedDescription
