@@ -21,6 +21,15 @@ enum Statement: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Statements recorded one piece at a time: the English sentence, then each Welsh word.
+    /// The pieces are joined into one clip. nil = recorded in one go.
+    var parts: [String]? {
+        guard self == .englishWelshSounds else { return nil }
+        return [Self.mixedEnglish] + sounds.map(\.word)
+    }
+
+    private static let mixedEnglish = "Hello, my name is Steven, and this is my natural speaking voice."
+
     /// The language OmniVoice should default to for voices made from this statement.
     var targetLanguage: String { self == .english ? "en" : "cy" }
 
@@ -46,10 +55,7 @@ enum Statement: String, CaseIterable, Identifiable {
             On a quiet Thursday morning, the fox jumped over a crooked fence and vanished behind the old stone church.
             """
         case .englishWelshSounds:
-            return """
-            Hello, my name is Steven, and this is my natural speaking voice. \
-            Llan, chwarae, yng Nghymru, rhaglen, fy nhad.
-            """
+            return Self.mixedEnglish + " " + sounds.map(\.word).joined(separator: ", ") + "."
         case .welsh:
             return """
             Helo, Steven ydw i, a dyma fy llais naturiol. \

@@ -17,20 +17,31 @@ final class Recorder: NSObject, ObservableObject {
         isRecording ? stop() : start()
     }
 
-    func start() {
+    /// The file currently being recorded into (nil when not recording).
+    @Published private(set) var recordingURL: URL?
+
+    static let defaultURL = FileManager.default.temporaryDirectory.appendingPathComponent("recording.wav")
+
+    /// Records into `url` (the main recording by default, or one part of a multi-part statement).
+    func start(to url: URL = Recorder.defaultURL) {
         AVAudioApplication.requestRecordPermission { granted in
             Task { @MainActor in
-                if granted { self.beginRecording() } else { self.permissionDenied = true }
+                if granted { self.beginRecording(url: url) } else { self.permissionDenied = true }
             }
         }
     }
 
-    private func beginRecording() {
+    /// Clears the finished recording, e.g. once it has been saved.
+    func discard() {
+        lastRecording = nil
+        elapsed = 0
+    }
+
+    private func beginRecording(url: URL) {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try session.setActive(true)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("recording.wav")
             try? FileManager.default.removeItem(at: url)
             let settings: [String: Any] = [
                 AVFormatIDKey: kAudioFormatLinearPCM,
@@ -44,6 +55,7 @@ final class Recorder: NSObject, ObservableObject {
             r.isMeteringEnabled = true
             r.record()
             recorder = r
+            recordingURL = url
             lastRecording = nil
             elapsed = 0
             isRecording = true
@@ -69,6 +81,7 @@ final class Recorder: NSObject, ObservableObject {
         guard let r = recorder else { return }
         r.stop()
         lastRecording = r.url
+        recordingURL = nil
         recorder = nil
         isRecording = false
         level = 0

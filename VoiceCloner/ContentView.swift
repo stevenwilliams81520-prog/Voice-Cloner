@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import AudioCommon
 
 struct ContentView: View {
     @StateObject private var player = Player()
@@ -30,6 +31,18 @@ struct CaptureView: View {
     @State private var voiceToRename: Voice?
     @State private var voiceToDelete: Voice?
     @State private var addingNative = false
+    /// Parts of a multi-part statement that have been recorded (ticked).
+    @State private var partsDone: Set<Int> = []
+    /// Shown in a "Voice saved" alert after a successful save.
+    @State private var savedMessage: String?
+
+    private var savedBinding: Binding<Bool> {
+        Binding(get: { savedMessage != nil }, set: { if !$0 { savedMessage = nil } })
+    }
+
+    private func partURL(_ i: Int) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("part_\(statement.rawValue)_\(i).wav")
+    }
 
     private var deleteBinding: Binding<Bool> {
         Binding(get: { voiceToDelete != nil }, set: { if !$0 { voiceToDelete = nil } })
@@ -49,22 +62,17 @@ struct CaptureView: View {
                         .font(.title3)
                         .lineSpacing(4)
                         .textSelection(.enabled)
-                    ForEach(statement.sounds) { sound in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(sound.word).bold()
-                                Text(sound.ipa).foregroundStyle(.secondary)
-                            }
-                            Text(sound.hint).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
                 } header: {
                     Text("Read this out loud")
                 } footer: {
-                    Text("About 10 seconds. Quiet room, your normal voice, phone a hand's width from your mouth, and read it exactly as written. "
-                         + "Record the Cymraeg one too so Welsh comes out in your own accent.")
+                    Text(statement.parts == nil
+                         ? "About 10 seconds. Quiet room, your normal voice, phone a hand's width from your mouth, and read it exactly as written. Record the Cymraeg one too so Welsh comes out in your own accent."
+                         : "Record the English sentence first, then each Welsh word on its own. A tick shows each part is done. When they're all ticked, join them into one voice.")
                 }
 
+                if let parts = statement.parts {
+                    partsSection(parts)
+                } else {
                 Section {
                     VStack(spacing: 14) {
                         Button(action: recorder.toggle) {
@@ -97,9 +105,14 @@ struct CaptureView: View {
                                   systemImage: player.playingURL == rec ? "stop.circle" : "play.circle")
                         }
                         TextField("Voice name", text: $name)
-                        Button("Save this voice") { save(rec, transcript: statement.text) }
-                            .bold()
+                        Button {
+                            save(rec, transcript: statement.text)
+                        } label: {
+                            Label("Save this voice", systemImage: "square.and.arrow.down")
+                        }
+                        .bold()
                     }
+                }
                 }
 
                 Section {
@@ -146,6 +159,16 @@ struct CaptureView: View {
                 }
             }
             .navigationTitle("My Voice")
+            .alert("Voice saved", isPresented: savedBinding) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(savedMessage ?? "")
+            }
+            .onChange(of: statement) { _, _ in
+                if recorder.isRecording { recorder.stop() }
+                recorder.discard()
+                partsDone = []
+            }
             .sheet(isPresented: $addingNative) { NativeClipSheet().environmentObject(voices) }
             .sheet(item: $voiceToRename) { v in
                 RenameSheet(name: v.name, label: v.languageLabel) { voices.rename(v, to: $0) }
@@ -201,15 +224,123 @@ struct CaptureView: View {
                 }
     }
 
-    private func save(_ url: URL, transcript: String?) {
+    /// Saves a new voice. On success: an alert confirms it, a success haptic plays and the
+    /// recording is cleared, so the same take can't be saved twice by accident.
+    @discardableResult
+    private func save(_ url: URL, transcript: String?) -> Bool {
         do {
             let (n, secs) = try voices.saveVoice(from: url, name: name, transcript: transcript,
                                                  language: statement.rawValue)
-            var text = String(format: "Saved as \"%@\" (%.0f seconds). Go to the Speak tab to try it.", n, secs)
+            var text = String(format: "Saved as \"%@\" (%.0f seconds). You'll find it under My voices, and on the Speak tab.", n, secs)
             if secs < 5 { text += " A slightly longer clip (around 10 seconds) usually sounds closer to you." }
-            message = text
+            player.stop()
+            recorder.discard()
+            message = nil
+            savedMessage = text
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            return true
         } catch {
             message = error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return false
+        }
+    }
+
+    // MARK: Multi-part recording ("English + Welsh")
+
+    @ViewBuilder private func partsSection(_ parts: [String]) -> some View {
+        Section {
+            ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                partRow(i, part)
+            }
+        } header: {
+            Text("Record each part  \(partsDone.count)/\(parts.count)")
+        }
+        Section {
+            TextField("Voice name", text: $name)
+            Button {
+                joinAndSave(parts)
+            } label: {
+                Label(partsDone.count == parts.count ? "Join the parts and save voice" : "Record every part first",
+                      systemImage: "link")
+            }
+            .bold()
+            .disabled(partsDone.count != parts.count || recorder.isRecording)
+        }
+    }
+
+    private func partRow(_ i: Int, _ part: String) -> some View {
+        let url = partURL(i)
+        let isThis = recorder.recordingURL == url
+        let done = partsDone.contains(i)
+        let sound = statement.sounds.first { $0.word == part }
+        return HStack(alignment: .center, spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(done ? Color.green : Color.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(part).font(i == 0 ? .body : .title3).bold(i != 0)
+                if let sound {
+                    Text(sound.ipa).foregroundStyle(.secondary)
+                    Text(sound.hint).font(.footnote).foregroundStyle(.secondary)
+                }
+                if isThis {
+                    Text(String(format: "Recording… %.0fs", recorder.elapsed))
+                        .font(.footnote).foregroundStyle(.red).monospacedDigit()
+                }
+            }
+            Spacer()
+            if done && !isThis {
+                Button {
+                    player.toggle(url)
+                } label: {
+                    Image(systemName: player.playingURL == url ? "stop.circle" : "play.circle")
+                        .font(.title2)
+                }
+                .buttonStyle(.borderless)
+            }
+            Button {
+                if isThis {
+                    recorder.stop()
+                    recorder.discard()
+                    partsDone.insert(i)
+                } else {
+                    player.stop()
+                    partsDone.remove(i)
+                    recorder.start(to: url)
+                }
+            } label: {
+                Image(systemName: isThis ? "stop.circle.fill" : (done ? "arrow.counterclockwise.circle" : "mic.circle.fill"))
+                    .font(.largeTitle)
+                    .foregroundStyle(isThis ? Color.red : Color.accentColor)
+            }
+            .buttonStyle(.borderless)
+            .disabled(recorder.isRecording && !isThis)
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// Trims each part and joins them with short pauses into one clip, then saves it as a voice.
+    private func joinAndSave(_ parts: [String]) {
+        do {
+            let sr = VoiceStore.sampleRate
+            let gap = [Float](repeating: 0, count: sr * 3 / 10)
+            var all: [Float] = []
+            for i in parts.indices {
+                let piece = VoiceStore.trimSilence(try AudioFileLoader.load(url: partURL(i), targetSampleRate: sr),
+                                                   sampleRate: sr)
+                if !all.isEmpty { all += gap }
+                all += piece
+            }
+            let joined = FileManager.default.temporaryDirectory.appendingPathComponent("joined.wav")
+            try? FileManager.default.removeItem(at: joined)
+            try WAVWriter.write(samples: all, sampleRate: sr, to: joined)
+            if save(joined, transcript: statement.text) {
+                for i in parts.indices { try? FileManager.default.removeItem(at: partURL(i)) }
+                partsDone = []
+            }
+        } catch {
+            message = "Couldn't join the parts: \(error.localizedDescription)"
         }
     }
 }

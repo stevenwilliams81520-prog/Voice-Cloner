@@ -41,6 +41,12 @@ STATEMENTS = {"English": ("en", read("reading_script.txt")),
               "Cymraeg": ("cy", read("reading_script_cy.txt")),
               "English + Welsh sounds": ("en-cy", read("reading_script_en_cy.txt"))}
 
+# "English + Welsh sounds" is recorded one part at a time, then joined.
+MIXED = "English + Welsh sounds"
+MIXED_PARTS = [("Hello, my name is Steven, and this is my natural speaking voice.", ""),
+               ("Llan", "/ɬan/"), ("chwarae", "/ˈχwarai/"), ("yng Nghymru", "/əŋ ˈŋ̊əmrɨ/"),
+               ("rhaglen", "/ˈr̥aglɛn/"), ("fy nhad", "/və n̥ad/")]
+
 # Pronunciation help for the "English + Welsh sounds" statement (not part of the transcript).
 WELSH_SOUNDS = """**How to say the Welsh words** (northern pronunciation)
 
@@ -259,7 +265,38 @@ def save_voice(audio_path, name, statement, is_statement, typed_text):
     with open(os.path.join(VOICES_DIR, name + ".json"), "w", encoding="utf-8") as f:
         json.dump({"transcript": transcript, "language": lang}, f, ensure_ascii=False)
     note = "" if transcript else " No transcript, so this voice works with Chatterbox only."
-    return f"Saved voice '{name}' ({dur:.1f}s, {statement}).{note}", gr.update(choices=list_voices(), value=name)
+    gr.Info(f"Voice saved as '{name}'")
+    return f"✅ Saved voice '{name}' ({dur:.1f}s, {statement}).{note}", gr.update(choices=list_voices(), value=name)
+
+
+def save_and_clear(audio_path, name, statement, is_statement, typed_text):
+    """Save, then clear the recording so the same take can't be saved twice by accident."""
+    msg, dd = save_voice(audio_path, name, statement, is_statement, typed_text)
+    return msg, dd, (None if msg.startswith("✅") else gr.update())
+
+
+def parts_status(*paths):
+    lines = [("✅ " if p else "⬜ ") + (f"**{w}** {ipa}" if ipa else w) for p, (w, ipa) in zip(paths, MIXED_PARTS)]
+    done = sum(1 for p in paths if p)
+    return f"**Recorded {done}/{len(MIXED_PARTS)}**\n\n" + "\n\n".join(lines)
+
+
+def join_and_save(name, *paths):
+    """Trim each part, join them with short pauses, and save as one voice."""
+    if not all(paths):
+        return ("Record every part first.", gr.update()) + tuple(gr.update() for _ in paths)
+    sr = 24000
+    pieces = []
+    for p in paths:
+        y, _ = librosa.load(p, sr=sr, mono=True)
+        y, _ = librosa.effects.trim(y, top_db=35)
+        pieces += [y, np.zeros(int(0.3 * sr), dtype=np.float32)]
+    tmp = os.path.join(OUTPUT_DIR, "_joined_tmp.wav")
+    sf.write(tmp, np.concatenate(pieces[:-1]), sr)
+    msg, dd = save_voice(tmp, name, MIXED, True, "")
+    os.remove(tmp)
+    ok = msg.startswith("✅")
+    return (msg, dd) + tuple((None if ok else gr.update()) for _ in paths)
 
 
 CELTIC = ["ga", "br", "kw", "gv", "cy"]
@@ -464,6 +501,11 @@ with gr.Blocks(title="Voice Cloner") as demo:
         stmt = gr.Radio(list(STATEMENTS), value="English", label="Statement")
         stmt_text = gr.Textbox(value=STATEMENTS["English"][1], label="Statement to read", lines=3, interactive=False)
         sounds_help = gr.Markdown(WELSH_SOUNDS, visible=False)
+        with gr.Group(visible=False) as parts_box:
+            part_audios = [gr.Audio(sources=["microphone"], type="filepath",
+                                    label=f"{i + 1}. {w}  {ipa}".strip()) for i, (w, ipa) in enumerate(MIXED_PARTS)]
+            parts_md = gr.Markdown(parts_status(*[None] * len(MIXED_PARTS)))
+            join_btn = gr.Button("Join the parts and save voice", variant="primary")
         rec = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Record or upload (wav/mp3/m4a)")
         is_stmt = gr.Checkbox(value=True, label="The recording is me reading the statement above")
         typed = gr.Textbox(label="Otherwise, type exactly what the recording says", lines=2, visible=False)
@@ -522,7 +564,12 @@ with gr.Blocks(title="Voice Cloner") as demo:
     stmt.change(lambda s: STATEMENTS[s][1], stmt, stmt_text)
     stmt.change(lambda s: gr.update(visible=s == "English + Welsh sounds"), stmt, sounds_help)
     is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed)
-    save_btn.click(save_voice, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd])
+    save_btn.click(save_and_clear, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd, rec])
+    stmt.change(lambda s: [gr.update(visible=s == MIXED)] + [gr.update(visible=s != MIXED)] * 3,
+                stmt, [parts_box, rec, is_stmt, save_btn])
+    for a in part_audios:
+        a.change(parts_status, part_audios, parts_md)
+    join_btn.click(join_and_save, [vname] + part_audios, [save_msg, voice_dd] + part_audios)
     refresh.click(lambda: gr.update(choices=list_voices()), None, voice_dd)
     del_btn.click(delete_voice, voice_dd, [voice_msg, voice_dd])
     ren_btn.click(rename_voice, [voice_dd, new_name], [voice_msg, voice_dd])
