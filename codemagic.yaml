@@ -22,6 +22,10 @@ workflows:
         script: |
           defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -bool YES
           defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
+      - name: Install Metal Toolchain (needed to compile MLX's GPU code)
+        script: |
+          xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk iphoneos metal --version || true
       - name: Set up signing
         script: xcode-project use-profiles
       - name: Set build number (one higher than the latest on TestFlight)
