@@ -8,6 +8,10 @@ struct StatementLanguage: Decodable, Identifiable, Hashable {
     let code: String
     let english: String
     let native: String
+    /// e.g. "Celtic", "Romance", "Germanic"
+    let family: String
+    /// e.g. "Brythonic", "Goidelic", "Ibero-Romance"
+    let branch: String
     let statement: String
     let sounds: [Statement.Sound]
     var id: String { code }
@@ -45,6 +49,19 @@ struct Statement: Hashable, Identifiable {
 
     static let english = Statement(language: "en", mixed: false)
     static var languages: [StatementLanguage] { statementFile.languages }
+
+    /// Languages grouped for the menu, e.g. "Celtic › Brythonic", in file order.
+    struct Group: Identifiable { let title: String; let languages: [StatementLanguage]; var id: String { title } }
+    static let groups: [Group] = {
+        var order: [String] = []
+        var byTitle: [String: [StatementLanguage]] = [:]
+        for l in statementFile.languages {
+            let title = "\(l.family) › \(l.branch)"
+            if byTitle[title] == nil { order.append(title) }
+            byTitle[title, default: []].append(l)
+        }
+        return order.map { Group(title: $0, languages: byTitle[$0] ?? []) }
+    }()
 
     struct Sound: Decodable, Identifiable, Hashable {
         let word: String

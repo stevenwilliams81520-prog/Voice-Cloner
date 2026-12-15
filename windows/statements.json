@@ -1,5 +1,5 @@
 {
-  "note": "Statements read aloud to make a voice (about 10 seconds each). Shared by the iPhone and Windows apps. 'sounds' are words with sounds English doesn't have, recorded one by one in the '<language> + English' option; the IPA and hints are only a guide for the reader.",
+  "note": "Statements read aloud to make a voice (about 10 seconds each). Shared by the iPhone and Windows apps. 'sounds' are words with sounds English doesn't have, recorded one by one in the '<language> + English' option; the IPA and hints are only a guide for the reader. Languages are grouped by 'family' and 'branch' in the menus.",
   "english": "Hello, my name is Steven, and this is my natural speaking voice. On a quiet Thursday morning, the fox jumped over a crooked fence and vanished behind the old stone church.",
   "mixedEnglish": "Hello, my name is Steven, and this is my natural speaking voice.",
   "languages": [
@@ -9,38 +9,34 @@
       "native": "Cymraeg",
       "statement": "Helo, Steven ydw i, a dyma fy llais naturiol. Ar fore tawel ym mis Rhagfyr, roedd y gwynt yn chwythu dros y mynydd, a'r defaid yn cysgodi wrth y wal gerrig.",
       "sounds": [
-        {"word": "Llan", "ipa": "/ɬan/", "hint": "ll: tongue on the roof of your mouth for an 'l', then blow air out the sides"},
-        {"word": "chwarae", "ipa": "/ˈχwarai/", "hint": "ch: the throaty sound in Scottish 'loch'"},
-        {"word": "yng Nghymru", "ipa": "/əŋ ˈŋ̊əmrɨ/", "hint": "ngh: a breathy 'ng'; u: like 'ee' said with the tongue pulled back"},
-        {"word": "rhaglen", "ipa": "/ˈr̥aglɛn/", "hint": "rh: a breathy rolled 'r'"},
-        {"word": "fy nhad", "ipa": "/və n̥ad/", "hint": "nh: a breathy 'n'"}
-      ]
-    },
-    {
-      "code": "ga",
-      "english": "Irish",
-      "native": "Gaeilge",
-      "statement": "Dia duit, is mise Steven, agus seo é mo ghlór nádúrtha. Ar maidin chiúin i mí na Nollag, bhí an ghaoth ag séideadh thar na sléibhte.",
-      "sounds": [
-        {"word": "Gaeilge", "ipa": "/ˈɡeːlʲɟə/", "hint": "slender 'lg': say 'l' and 'g' with the middle of your tongue raised, as if about to say 'y'"},
-        {"word": "loch", "ipa": "/lˠɔx/", "hint": "ch: the throaty sound in Scottish 'loch'; broad 'l' with the tongue pressed against the teeth"},
-        {"word": "dhá", "ipa": "/ɣaː/", "hint": "dh: a soft gargled 'g', the voiced version of 'ch'"},
-        {"word": "bhfuil", "ipa": "/wɪlʲ/", "hint": "bhf: just a 'w'; slender 'l' at the end"},
-        {"word": "fear", "ipa": "/fʲaɾˠ/", "hint": "slender 'f' (a hint of 'y' after it) and a single tapped 'r'"}
-      ]
-    },
-    {
-      "code": "br",
-      "english": "Breton",
-      "native": "Brezhoneg",
-      "statement": "Demat, Steven eo ma anv, ha setu ma mouezh naturel. Ur mintin sioul e miz Kerzu, e c'hwezhe an avel war ar menez.",
-      "sounds": [
-        {"word": "Brezhoneg", "ipa": "/breˈzõːnek/", "hint": "o before n: a nasal 'o', like French 'bon'"},
-        {"word": "c'hoari", "ipa": "/ˈxwaːri/", "hint": "c'h: the throaty sound in Scottish 'loch'"},
-        {"word": "deñved", "ipa": "/ˈdẽːvet/", "hint": "eñ: a nasal 'e', air through the nose; the 'n' isn't said"},
-        {"word": "leun", "ipa": "/løːn/", "hint": "eu: say 'ay' with rounded lips, like French 'peu'"},
-        {"word": "Breizh", "ipa": "/brɛjs/", "hint": "zh at the end of a word: an 's' sound; 'r' at the back of the throat"}
-      ]
+        {
+          "word": "Llan",
+          "ipa": "/ɬan/",
+          "hint": "ll: tongue on the roof of your mouth for an 'l', then blow air out the sides"
+        },
+        {
+          "word": "chwarae",
+          "ipa": "/ˈχwarai/",
+          "hint": "ch: the throaty sound in Scottish 'loch'"
+        },
+        {
+          "word": "yng Nghymru",
+          "ipa": "/əŋ ˈŋ̊əmrɨ/",
+          "hint": "ngh: a breathy 'ng'; u: like 'ee' said with the tongue pulled back"
+        },
+        {
+          "word": "rhaglen",
+          "ipa": "/ˈr̥aglɛn/",
+          "hint": "rh: a breathy rolled 'r'"
+        },
+        {
+          "word": "fy nhad",
+          "ipa": "/və n̥ad/",
+          "hint": "nh: a breathy 'n'"
+        }
+      ],
+      "family": "Celtic",
+      "branch": "Brythonic"
     },
     {
       "code": "kw",
@@ -48,12 +44,104 @@
       "native": "Kernewek",
       "statement": "Dydh da, Steven yw ow hanow, ha hemm yw ow lev. Myttin kosel yn mis Kevardhu, an gwyns a hwytha war an menydh.",
       "sounds": [
-        {"word": "lagh", "ipa": "/laːx/", "hint": "gh: the throaty sound in Scottish 'loch'"},
-        {"word": "hwel", "ipa": "/ʍɛːl/", "hint": "hw: a breathy 'w', as in old-fashioned 'which'"},
-        {"word": "tus", "ipa": "/tyːz/", "hint": "u: say 'ee' with rounded lips, like French 'tu'"},
-        {"word": "leun", "ipa": "/lœːn/", "hint": "eu: say 'eh' with rounded lips, like French 'peur'"},
-        {"word": "Kernewek", "ipa": "/kɛrˈnɛwɛk/", "hint": "a lightly rolled 'r'"}
-      ]
+        {
+          "word": "lagh",
+          "ipa": "/laːx/",
+          "hint": "gh: the throaty sound in Scottish 'loch'"
+        },
+        {
+          "word": "hwel",
+          "ipa": "/ʍɛːl/",
+          "hint": "hw: a breathy 'w', as in old-fashioned 'which'"
+        },
+        {
+          "word": "tus",
+          "ipa": "/tyːz/",
+          "hint": "u: say 'ee' with rounded lips, like French 'tu'"
+        },
+        {
+          "word": "leun",
+          "ipa": "/lœːn/",
+          "hint": "eu: say 'eh' with rounded lips, like French 'peur'"
+        },
+        {
+          "word": "Kernewek",
+          "ipa": "/kɛrˈnɛwɛk/",
+          "hint": "a lightly rolled 'r'"
+        }
+      ],
+      "family": "Celtic",
+      "branch": "Brythonic"
+    },
+    {
+      "code": "br",
+      "english": "Breton",
+      "native": "Brezhoneg",
+      "statement": "Demat, Steven eo ma anv, ha setu ma mouezh naturel. Ur mintin sioul e miz Kerzu, e c'hwezhe an avel war ar menez.",
+      "sounds": [
+        {
+          "word": "Brezhoneg",
+          "ipa": "/breˈzõːnek/",
+          "hint": "o before n: a nasal 'o', like French 'bon'"
+        },
+        {
+          "word": "c'hoari",
+          "ipa": "/ˈxwaːri/",
+          "hint": "c'h: the throaty sound in Scottish 'loch'"
+        },
+        {
+          "word": "deñved",
+          "ipa": "/ˈdẽːvet/",
+          "hint": "eñ: a nasal 'e', air through the nose; the 'n' isn't said"
+        },
+        {
+          "word": "leun",
+          "ipa": "/løːn/",
+          "hint": "eu: say 'ay' with rounded lips, like French 'peu'"
+        },
+        {
+          "word": "Breizh",
+          "ipa": "/brɛjs/",
+          "hint": "zh at the end of a word: an 's' sound; 'r' at the back of the throat"
+        }
+      ],
+      "family": "Celtic",
+      "branch": "Brythonic"
+    },
+    {
+      "code": "ga",
+      "english": "Irish",
+      "native": "Gaeilge",
+      "statement": "Dia duit, is mise Steven, agus seo é mo ghlór nádúrtha. Ar maidin chiúin i mí na Nollag, bhí an ghaoth ag séideadh thar na sléibhte.",
+      "sounds": [
+        {
+          "word": "Gaeilge",
+          "ipa": "/ˈɡeːlʲɟə/",
+          "hint": "slender 'lg': say 'l' and 'g' with the middle of your tongue raised, as if about to say 'y'"
+        },
+        {
+          "word": "loch",
+          "ipa": "/lˠɔx/",
+          "hint": "ch: the throaty sound in Scottish 'loch'; broad 'l' with the tongue pressed against the teeth"
+        },
+        {
+          "word": "dhá",
+          "ipa": "/ɣaː/",
+          "hint": "dh: a soft gargled 'g', the voiced version of 'ch'"
+        },
+        {
+          "word": "bhfuil",
+          "ipa": "/wɪlʲ/",
+          "hint": "bhf: just a 'w'; slender 'l' at the end"
+        },
+        {
+          "word": "fear",
+          "ipa": "/fʲaɾˠ/",
+          "hint": "slender 'f' (a hint of 'y' after it) and a single tapped 'r'"
+        }
+      ],
+      "family": "Celtic",
+      "branch": "Goidelic"
     },
     {
       "code": "gv",
@@ -61,11 +149,453 @@
       "native": "Gaelg",
       "statement": "Moghrey mie, she Steven my ennym, as shoh my choraa dooghyssagh. Er moghrey kiune ayns mee ny Nollick, va'n gheay sheidey harrish y clieau.",
       "sounds": [
-        {"word": "loch", "ipa": "/lɒx/", "hint": "ch: the throaty sound in Scottish 'loch'"},
-        {"word": "dooghyssagh", "ipa": "/ˈduːɣəsəx/", "hint": "gh in the middle: a soft gargled 'g'; gh at the end: like 'loch'"},
-        {"word": "gheay", "ipa": "/ɣeː/", "hint": "gh at the start: a soft gargled 'g'"},
-        {"word": "Mannin", "ipa": "/ˈmanʲinʲ/", "hint": "slender 'nn' and 'n': a hint of 'y', like the 'ny' in 'canyon'"},
-        {"word": "Gaelg", "ipa": "/ɡilk/", "hint": "sounds like 'gilk'"}
+        {
+          "word": "loch",
+          "ipa": "/lɒx/",
+          "hint": "ch: the throaty sound in Scottish 'loch'"
+        },
+        {
+          "word": "dooghyssagh",
+          "ipa": "/ˈduːɣəsəx/",
+          "hint": "gh in the middle: a soft gargled 'g'; gh at the end: like 'loch'"
+        },
+        {
+          "word": "gheay",
+          "ipa": "/ɣeː/",
+          "hint": "gh at the start: a soft gargled 'g'"
+        },
+        {
+          "word": "Mannin",
+          "ipa": "/ˈmanʲinʲ/",
+          "hint": "slender 'nn' and 'n': a hint of 'y', like the 'ny' in 'canyon'"
+        },
+        {
+          "word": "Gaelg",
+          "ipa": "/ɡilk/",
+          "hint": "sounds like 'gilk'"
+        }
+      ],
+      "family": "Celtic",
+      "branch": "Goidelic"
+    },
+    {
+      "code": "fr",
+      "english": "French",
+      "native": "Français",
+      "family": "Romance",
+      "branch": "Gallo-Romance",
+      "statement": "Bonjour, je m'appelle Steven, et voici ma voix naturelle. Par un matin calme de décembre, le vent soufflait sur la montagne.",
+      "sounds": [
+        {
+          "word": "rue",
+          "ipa": "/ʁy/",
+          "hint": "u: say 'ee' with rounded lips; r: gargled at the back of the throat"
+        },
+        {
+          "word": "deux",
+          "ipa": "/dø/",
+          "hint": "eu: say 'ay' with rounded lips"
+        },
+        {
+          "word": "pain",
+          "ipa": "/pɛ̃/",
+          "hint": "ain: a nasal 'eh', air through the nose; the 'n' isn't said"
+        },
+        {
+          "word": "bon",
+          "ipa": "/bɔ̃/",
+          "hint": "on: a nasal 'o'; the 'n' isn't said"
+        },
+        {
+          "word": "Paris",
+          "ipa": "/paʁi/",
+          "hint": "r: gargled at the back of the throat; the 's' is silent"
+        }
+      ]
+    },
+    {
+      "code": "es",
+      "english": "Spanish",
+      "native": "Español",
+      "family": "Romance",
+      "branch": "Ibero-Romance",
+      "statement": "Hola, me llamo Steven, y esta es mi voz natural. Una mañana tranquila de diciembre, el viento soplaba sobre la montaña.",
+      "sounds": [
+        {
+          "word": "perro",
+          "ipa": "/ˈpero/",
+          "hint": "rr: a strongly rolled 'r'"
+        },
+        {
+          "word": "pero",
+          "ipa": "/ˈpeɾo/",
+          "hint": "single r between vowels: one quick tap, like 'tt' in American 'butter'"
+        },
+        {
+          "word": "jamón",
+          "ipa": "/xaˈmon/",
+          "hint": "j: the throaty sound in Scottish 'loch'"
+        },
+        {
+          "word": "niño",
+          "ipa": "/ˈniɲo/",
+          "hint": "ñ: like 'ny' in 'canyon'"
+        },
+        {
+          "word": "cada",
+          "ipa": "/ˈkaða/",
+          "hint": "d between vowels: soft, like 'th' in 'this'"
+        }
+      ]
+    },
+    {
+      "code": "pt",
+      "english": "Portuguese",
+      "native": "Português",
+      "family": "Romance",
+      "branch": "Ibero-Romance",
+      "statement": "Olá, chamo-me Steven, e esta é a minha voz natural. Numa manhã tranquila de dezembro, o vento soprava sobre a montanha.",
+      "sounds": [
+        {
+          "word": "pão",
+          "ipa": "/ˈpɐ̃w̃/",
+          "hint": "ão: a nasal 'ow', air through the nose"
+        },
+        {
+          "word": "manhã",
+          "ipa": "/mɐˈɲɐ̃/",
+          "hint": "nh: like 'ny' in 'canyon'; ã: a nasal 'uh'"
+        },
+        {
+          "word": "filho",
+          "ipa": "/ˈfiʎu/",
+          "hint": "lh: like 'lli' in 'million', said as one sound"
+        },
+        {
+          "word": "rato",
+          "ipa": "/ˈʁatu/",
+          "hint": "r at the start: gargled at the back of the throat"
+        },
+        {
+          "word": "caro",
+          "ipa": "/ˈkaɾu/",
+          "hint": "single r between vowels: one quick tap"
+        }
+      ]
+    },
+    {
+      "code": "it",
+      "english": "Italian",
+      "native": "Italiano",
+      "family": "Romance",
+      "branch": "Italo-Romance",
+      "statement": "Ciao, mi chiamo Steven, e questa è la mia voce naturale. In una tranquilla mattina di dicembre, il vento soffiava sulla montagna.",
+      "sounds": [
+        {
+          "word": "gnocchi",
+          "ipa": "/ˈɲɔkki/",
+          "hint": "gn: like 'ny' in 'canyon'; cc: hold the 'k' a moment longer"
+        },
+        {
+          "word": "figlio",
+          "ipa": "/ˈfiʎʎo/",
+          "hint": "gli: like 'lli' in 'million', said as one sound"
+        },
+        {
+          "word": "terra",
+          "ipa": "/ˈtɛrra/",
+          "hint": "rr: a long rolled 'r'"
+        },
+        {
+          "word": "pizza",
+          "ipa": "/ˈpittsa/",
+          "hint": "zz: a long 'ts'"
+        },
+        {
+          "word": "fatto",
+          "ipa": "/ˈfatto/",
+          "hint": "tt: hold the 't' a moment longer than in English"
+        }
+      ]
+    },
+    {
+      "code": "ro",
+      "english": "Romanian",
+      "native": "Română",
+      "family": "Romance",
+      "branch": "Eastern Romance",
+      "statement": "Bună ziua, mă numesc Steven, și aceasta este vocea mea naturală. Într-o dimineață liniștită de decembrie, vântul bătea peste munte.",
+      "sounds": [
+        {
+          "word": "mână",
+          "ipa": "/ˈmɨnə/",
+          "hint": "â: say 'ee' with your tongue pulled back, lips spread"
+        },
+        {
+          "word": "casă",
+          "ipa": "/ˈkasə/",
+          "hint": "ă: the 'a' in 'about'"
+        },
+        {
+          "word": "țară",
+          "ipa": "/ˈt͡sarə/",
+          "hint": "ț: 'ts' as in 'cats'"
+        },
+        {
+          "word": "ochi",
+          "ipa": "/okʲ/",
+          "hint": "chi at the end: a 'k' with a hint of 'y'"
+        },
+        {
+          "word": "roșu",
+          "ipa": "/ˈroʃu/",
+          "hint": "r: a single rolled 'r'; ș: 'sh'"
+        }
+      ]
+    },
+    {
+      "code": "ca",
+      "english": "Catalan",
+      "native": "Català",
+      "family": "Romance",
+      "branch": "Occitano-Romance",
+      "statement": "Hola, em dic Steven, i aquesta és la meva veu natural. Un matí tranquil de desembre, el vent bufava sobre la muntanya.",
+      "sounds": [
+        {
+          "word": "lluna",
+          "ipa": "/ˈʎunə/",
+          "hint": "ll: like 'lli' in 'million', said as one sound"
+        },
+        {
+          "word": "any",
+          "ipa": "/ˈaɲ/",
+          "hint": "ny: like 'ny' in 'canyon'"
+        },
+        {
+          "word": "terra",
+          "ipa": "/ˈtɛrə/",
+          "hint": "rr: a rolled 'r'; the final 'a' is a weak 'uh'"
+        },
+        {
+          "word": "col·legi",
+          "ipa": "/kulˈlɛʒi/",
+          "hint": "l·l: hold the 'l' a moment longer"
+        },
+        {
+          "word": "Barcelona",
+          "ipa": "/bəɾsəˈlonə/",
+          "hint": "unstressed a and e: a weak 'uh'"
+        }
+      ]
+    },
+    {
+      "code": "de",
+      "english": "German",
+      "native": "Deutsch",
+      "family": "Germanic",
+      "branch": "West Germanic",
+      "statement": "Hallo, ich heiße Steven, und das ist meine natürliche Stimme. An einem ruhigen Morgen im Dezember wehte der Wind über den Berg.",
+      "sounds": [
+        {
+          "word": "ich",
+          "ipa": "/ɪç/",
+          "hint": "ch after i or e: a hissed 'h', like the start of 'huge'"
+        },
+        {
+          "word": "Buch",
+          "ipa": "/buːx/",
+          "hint": "ch after u, o or a: the throaty sound in Scottish 'loch'"
+        },
+        {
+          "word": "über",
+          "ipa": "/ˈyːbɐ/",
+          "hint": "ü: say 'ee' with rounded lips"
+        },
+        {
+          "word": "schön",
+          "ipa": "/ʃøːn/",
+          "hint": "ö: say 'ay' with rounded lips"
+        },
+        {
+          "word": "rot",
+          "ipa": "/ʁoːt/",
+          "hint": "r: gargled at the back of the throat"
+        }
+      ]
+    },
+    {
+      "code": "nl",
+      "english": "Dutch",
+      "native": "Nederlands",
+      "family": "Germanic",
+      "branch": "West Germanic",
+      "statement": "Hallo, ik heet Steven, en dit is mijn natuurlijke stem. Op een rustige ochtend in december waaide de wind over de berg.",
+      "sounds": [
+        {
+          "word": "goed",
+          "ipa": "/ɣut/",
+          "hint": "g: a throaty sound like 'loch', said softly"
+        },
+        {
+          "word": "schip",
+          "ipa": "/sxɪp/",
+          "hint": "sch: 's' straight into the throaty 'ch'"
+        },
+        {
+          "word": "huis",
+          "ipa": "/ɦœys/",
+          "hint": "ui: 'uh' gliding into a rounded 'ee'"
+        },
+        {
+          "word": "uur",
+          "ipa": "/yːr/",
+          "hint": "uu: say 'ee' with rounded lips"
+        },
+        {
+          "word": "mijn",
+          "ipa": "/mɛi̯n/",
+          "hint": "ij: like 'ay' in 'day', starting more open"
+        }
+      ]
+    },
+    {
+      "code": "sv",
+      "english": "Swedish",
+      "native": "Svenska",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Hej, jag heter Steven, och det här är min naturliga röst. En stilla morgon i december blåste vinden över berget.",
+      "sounds": [
+        {
+          "word": "sju",
+          "ipa": "/ɧʉː/",
+          "hint": "sj: a breathy 'hw' and 'sh' at once"
+        },
+        {
+          "word": "kjol",
+          "ipa": "/ɕuːl/",
+          "hint": "kj: a soft 'sh', with the tongue raised further back"
+        },
+        {
+          "word": "hus",
+          "ipa": "/hʉːs/",
+          "hint": "u: an 'oo' said with the tongue forward"
+        },
+        {
+          "word": "yta",
+          "ipa": "/ˈyːta/",
+          "hint": "y: say 'ee' with tightly rounded lips"
+        },
+        {
+          "word": "röst",
+          "ipa": "/rœst/",
+          "hint": "ö: say 'eh' with rounded lips"
+        }
+      ]
+    },
+    {
+      "code": "no",
+      "english": "Norwegian",
+      "native": "Norsk",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Hei, jeg heter Steven, og dette er min naturlige stemme. En stille morgen i desember blåste vinden over fjellet.",
+      "sounds": [
+        {
+          "word": "kjøre",
+          "ipa": "/ˈçøːrə/",
+          "hint": "kj: a hissed 'h', like the start of 'huge'; ø: 'ay' with rounded lips"
+        },
+        {
+          "word": "sju",
+          "ipa": "/ʂʉː/",
+          "hint": "sj: 'sh' with the tongue curled back"
+        },
+        {
+          "word": "hus",
+          "ipa": "/hʉːs/",
+          "hint": "u: an 'oo' said with the tongue forward"
+        },
+        {
+          "word": "lys",
+          "ipa": "/lyːs/",
+          "hint": "y: say 'ee' with rounded lips"
+        },
+        {
+          "word": "fjell",
+          "ipa": "/fjɛl/",
+          "hint": "fj: 'f' straight into 'y'"
+        }
+      ]
+    },
+    {
+      "code": "da",
+      "english": "Danish",
+      "native": "Dansk",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Hej, jeg hedder Steven, og dette er min naturlige stemme. En stille morgen i december blæste vinden over bjerget.",
+      "sounds": [
+        {
+          "word": "rød",
+          "ipa": "/ʁœðˀ/",
+          "hint": "r: gargled; d after a vowel: a soft 'th' as in 'this'; ˀ: a little catch in the voice"
+        },
+        {
+          "word": "grød",
+          "ipa": "/ɡʁœðˀ/",
+          "hint": "as rød, with a 'g' in front"
+        },
+        {
+          "word": "hund",
+          "ipa": "/hunˀ/",
+          "hint": "the 'd' is silent; end with a little catch in the voice (stød)"
+        },
+        {
+          "word": "mad",
+          "ipa": "/mæð/",
+          "hint": "d after a vowel: a soft 'th' as in 'this'"
+        },
+        {
+          "word": "øl",
+          "ipa": "/øl/",
+          "hint": "ø: say 'ay' with rounded lips"
+        }
+      ]
+    },
+    {
+      "code": "is",
+      "english": "Icelandic",
+      "native": "Íslenska",
+      "family": "Germanic",
+      "branch": "North Germanic",
+      "statement": "Halló, ég heiti Steven, og þetta er röddin mín. Einn rólegan morgun í desember blés vindurinn yfir fjallið.",
+      "sounds": [
+        {
+          "word": "fjall",
+          "ipa": "/fjatl̥/",
+          "hint": "ll: said like 'tl', with the 'l' breathy"
+        },
+        {
+          "word": "sæll",
+          "ipa": "/saitl̥/",
+          "hint": "æ: like 'eye'; ll: 'tl' with a breathy 'l'"
+        },
+        {
+          "word": "Ísland",
+          "ipa": "/ˈistlant/",
+          "hint": "sl: a 't' slips in between, 'istlant'"
+        },
+        {
+          "word": "hver",
+          "ipa": "/kʰvɛːr/",
+          "hint": "hv: said like 'kv'; r: a rolled 'r'"
+        },
+        {
+          "word": "mjólk",
+          "ipa": "/mjou̯l̥k/",
+          "hint": "ó: like 'oh'; l before k: breathy"
+        }
       ]
     }
   ]

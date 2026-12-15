@@ -16,6 +16,7 @@ enum LanguageLabel {
     private static func rawName(_ code: String) -> String {
         // "<language> + English" voices, e.g. "en-kw" → "English + Kernewek"
         if code.hasPrefix("en-") { return "English + " + rawName(String(code.dropFirst(3))) }
+        if let statement = Statement.languages.first(where: { $0.code == code }) { return statement.native }
         switch code {
         case "cy": return "Cymraeg"
         case "ga": return "Gaeilge"

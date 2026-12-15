@@ -42,7 +42,9 @@ def read(name):
 # sound words, recorded part by part and joined.
 _S = json.loads(read("statements.json"))
 STMT_LANGS = {l["code"]: l for l in _S["languages"]}
-STMT_LANG_CHOICES = [("English", "en")] + [(f'{l["native"]} ({l["english"]})', l["code"]) for l in _S["languages"]]
+# Menu entries grouped by family and branch, e.g. "Celtic › Brythonic › Cymraeg (Welsh)".
+STMT_LANG_CHOICES = [("English", "en")] + [
+    (f'{l["family"]} › {l["branch"]} › {l["native"]} ({l["english"]})', l["code"]) for l in _S["languages"]]
 
 
 def stmt_key(lang, mode):
@@ -206,8 +208,8 @@ def lang_label(code):
     """Fixed label shown in brackets, e.g. 'Cymraeg'. Safe for file names."""
     if code.startswith("en-"):
         return "English + " + lang_label(code[3:])
-    raw = {"cy": "Cymraeg", "ga": "Gaeilge", "br": "Brezhoneg", "kw": "Kernewek", "gv": "Gaelg",
-           "en": "English"}.get(code) or _by_id.get(code, code)
+    raw = ({"en": "English"}.get(code) or (STMT_LANGS[code]["native"] if code in STMT_LANGS else None)
+           or _by_id.get(code, code))
     raw = raw.replace(" (", " - ")
     return re.sub(r'[()/\\:,;"*?<>|]', "", raw).strip() or code
 

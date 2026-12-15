@@ -60,7 +60,11 @@ struct CaptureView: View {
                 Section {
                     Picker("Language", selection: $statementLanguage) {
                         Text("English").tag("en")
-                        ForEach(Statement.languages) { Text($0.menuTitle).tag($0.code) }
+                        ForEach(Statement.groups) { group in
+                            Section(group.title) {
+                                ForEach(group.languages) { Text($0.menuTitle).tag($0.code) }
+                            }
+                        }
                     }
                     .pickerStyle(.menu)
                     if let info = statement.info {
