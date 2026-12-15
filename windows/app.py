@@ -146,8 +146,46 @@ def voice_info(name):
 
 
 def safe_name(name):
-    name = re.sub(r"[^\w -]", "", (name or "").strip())
+    name = re.sub(r"[^\w -]", "", (name or "").strip()).strip()
     return name or "My voice"
+
+
+def lang_label(code):
+    """Fixed label shown in brackets, e.g. 'Cymraeg'. Safe for file names."""
+    raw = {"cy": "Cymraeg", "en": "English"}.get(code) or _by_id.get(code, code)
+    raw = raw.replace(" (", " - ")
+    return re.sub(r'[()/\\:,;"*?<>|]', "", raw).strip() or code
+
+
+def free_stem(folder, name, label, ext=".wav", ignore=None):
+    """'<name> (<label>)' that doesn't exist yet - adds 2, 3... so nothing is overwritten."""
+    n = 1
+    while True:
+        base = name if n == 1 else f"{name} {n}"
+        stem = f"{base} ({label})" if label else base
+        if stem == ignore or not os.path.exists(os.path.join(folder, stem + ext)):
+            return stem
+        n += 1
+
+
+def split_label(stem):
+    m = re.match(r"^(.*\S)\s*\(([^()]+)\)$", stem)
+    return (m.group(1), m.group(2)) if m else (stem, None)
+
+
+def rename_voice(stem, new_name):
+    if not stem or not os.path.exists(os.path.join(VOICES_DIR, stem + ".wav")):
+        return "Pick a voice to rename.", gr.update()
+    name, label = split_label(stem)
+    if label != lang_label(voice_info(stem).get("language", "en")):
+        label = lang_label(voice_info(stem).get("language", "en"))
+    new_stem = free_stem(VOICES_DIR, safe_name(new_name), label, ignore=stem)
+    if new_stem != stem:
+        for ext in (".wav", ".json"):
+            old = os.path.join(VOICES_DIR, stem + ext)
+            if os.path.exists(old):
+                os.rename(old, os.path.join(VOICES_DIR, new_stem + ext))
+    return f"Renamed to '{new_stem}'.", gr.update(choices=list_voices(), value=new_stem)
 
 
 MAX_REF_SECONDS = 20   # OmniVoice clones best from 3-10 s; Chatterbox only uses ~10 s anyway
@@ -189,8 +227,8 @@ def save_voice(audio_path, name, statement, is_statement, typed_text):
                 "so record just the statement or use a shorter clip."), gr.update()
     peak = np.max(np.abs(y)) or 1.0
     y = 0.95 * y / peak
-    name = safe_name(name)
     lang, text = STATEMENTS[statement]
+    name = free_stem(VOICES_DIR, safe_name(name), lang_label(lang))   # never overwrites
     transcript = text if is_statement else ((typed_text or "").strip() or None)
     sf.write(os.path.join(VOICES_DIR, name + ".wav"), y, sr)
     with open(os.path.join(VOICES_DIR, name + ".json"), "w", encoding="utf-8") as f:
@@ -240,8 +278,10 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
         raise gr.Error("Pick a voice (save one on the first tab).")
     ref = os.path.join(VOICES_DIR, f"{voice}.wav")
     info = voice_info(voice)
-    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_path = os.path.join(OUTPUT_DIR, f"{safe_name(voice)}_{stamp}.wav")
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H-%M")
+    voice_name = split_label(voice)[0]
+    out_stem = free_stem(OUTPUT_DIR, safe_name(f"{voice_name} {stamp}"), lang_label(language))
+    out_path = os.path.join(OUTPUT_DIR, out_stem + ".wav")
     t0 = time.time()
 
     if model_kind == OMNI:
@@ -327,6 +367,10 @@ with gr.Blocks(title="Voice Cloner") as demo:
             voice_dd = gr.Dropdown(choices=list_voices(), label="Voice", value=(list_voices() or [None])[0])
             refresh = gr.Button("↻", scale=0, min_width=40)
             del_btn = gr.Button("Delete voice", scale=0)
+        with gr.Row():
+            new_name = gr.Textbox(label="Rename voice to (the language in brackets stays)", scale=4)
+            ren_btn = gr.Button("Rename", scale=0)
+        voice_msg = gr.Markdown()
         ref_preview = gr.Audio(label="Reference clip", interactive=False)
         text = gr.Textbox(label="What should it say?", lines=6,
                           placeholder="Type anything. Long text is split into parts automatically.")
@@ -353,7 +397,8 @@ with gr.Blocks(title="Voice Cloner") as demo:
     is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed)
     save_btn.click(save_voice, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd])
     refresh.click(lambda: gr.update(choices=list_voices()), None, voice_dd)
-    del_btn.click(delete_voice, voice_dd, [save_msg, voice_dd])
+    del_btn.click(delete_voice, voice_dd, [voice_msg, voice_dd])
+    ren_btn.click(rename_voice, [voice_dd, new_name], [voice_msg, voice_dd])
     voice_dd.change(on_voice_change, [voice_dd, model_dd], [ref_preview, lang_dd])
     model_dd.change(on_model_change, [model_dd, voice_dd], [lang_dd, cb_box, omni_box])
     demo.load(on_voice_change, [voice_dd, model_dd], [ref_preview, lang_dd])

@@ -27,6 +27,12 @@ struct CaptureView: View {
     @State private var name = "Steven"
     @State private var importedIsStatement = true
     @State private var importedTranscript = ""
+    @State private var voiceToRename: Voice?
+    @State private var voiceToDelete: Voice?
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(get: { voiceToDelete != nil }, set: { if !$0 { voiceToDelete = nil } })
+    }
     @State private var message: String?
     @State private var importing = false
 
@@ -110,12 +116,12 @@ struct CaptureView: View {
                         ForEach(voices.voices) { v in
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(v.name)
+                                    (Text(v.name) + Text(" (\(v.languageLabel))").foregroundColor(.secondary))
                                     if v.tooLong {
                                         Text("Too long for the voice models. Delete it and record again.")
                                             .font(.caption).foregroundStyle(.orange)
                                     } else {
-                                        Text(String(format: "%@ · %.0f s", v.language == "cy" ? "Cymraeg" : (v.language == "en" ? "English" : v.language), v.seconds))
+                                        Text(String(format: "%.0f seconds", v.seconds))
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -128,18 +134,27 @@ struct CaptureView: View {
                                 }
                                 .buttonStyle(.borderless)
                             }
-                        }
-                        .onDelete { idx in
-                            for v in idx.map({ voices.voices[$0] }) { voices.delete(v) }
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { voiceToDelete = v }
+                                Button("Rename") { voiceToRename = v }.tint(.blue)
+                            }
+                            .contextMenu {
+                                Button { voiceToRename = v } label: { Label("Rename", systemImage: "pencil") }
+                                Button(role: .destructive) { voiceToDelete = v } label: { Label("Delete", systemImage: "trash") }
+                            }
                         }
                     }
                 }
             }
             .navigationTitle("My Voice")
-            .onChange(of: statement) { _, new in
-                // Suggest a matching name, e.g. "Steven" / "Steven Cymraeg"
-                if new == .welsh, !name.hasSuffix("Cymraeg") { name += " Cymraeg" }
-                if new == .english, name.hasSuffix(" Cymraeg") { name = String(name.dropLast(8)) }
+            .sheet(item: $voiceToRename) { v in
+                RenameSheet(name: v.name, label: v.languageLabel) { voices.rename(v, to: $0) }
+            }
+            .confirmationDialog("Delete \(voiceToDelete?.displayName ?? "")?", isPresented: deleteBinding,
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { if let v = voiceToDelete { voices.delete(v) } }
+            } message: {
+                Text("The recording will be removed from this iPhone.")
             }
             .alert("Microphone access is off", isPresented: $recorder.permissionDenied) {
                 Button("OK", role: .cancel) {}
@@ -157,10 +172,9 @@ struct CaptureView: View {
 
     private func save(_ url: URL, transcript: String?) {
         do {
-            let secs = try voices.saveVoice(from: url, name: name, transcript: transcript,
-                                            language: statement.rawValue)
-            let n = VoiceStore.cleanName(name)
-            var text = String(format: "Saved \"%@\" (%.0f seconds). Go to the Speak tab to try it.", n, secs)
+            let (n, secs) = try voices.saveVoice(from: url, name: name, transcript: transcript,
+                                                 language: statement.rawValue)
+            var text = String(format: "Saved as \"%@\" (%.0f seconds). Go to the Speak tab to try it.", n, secs)
             if secs < 5 { text += " A slightly longer clip (around 10 seconds) usually sounds closer to you." }
             message = text
         } catch {
@@ -184,7 +198,7 @@ struct SpeakView: View {
     @FocusState private var typing: Bool
 
     private var kind: EngineKind { EngineKind(rawValue: kindRaw) ?? .omnivoice }
-    private var voice: Voice? { voices.voices.first { $0.name == voiceName } }
+    private var voice: Voice? { voices.voices.first { $0.id == voiceName } }
 
     var body: some View {
         NavigationStack {
@@ -208,7 +222,7 @@ struct SpeakView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         Picker("Voice", selection: $voiceName) {
-                            ForEach(voices.voices) { Text($0.name).tag(Optional($0.name)) }
+                            ForEach(voices.voices) { Text($0.displayName).tag(Optional($0.id)) }
                         }
                         Picker("Language", selection: $settings.language) {
                             ForEach(kind.languages) { Text($0.name).tag($0.code) }
@@ -288,7 +302,7 @@ struct SpeakView: View {
                 }
             }
             .onAppear {
-                if voice == nil { voiceName = voices.voices.first?.name }
+                if voice == nil { voiceName = voices.voices.first?.id }
                 matchLanguageToVoice()
             }
             .onChange(of: voiceName) { _, _ in matchLanguageToVoice() }
@@ -359,7 +373,7 @@ struct SpeakView: View {
         player.stop()
         result = nil
         info = nil
-        let out = voices.newClipURL(voiceName: voice.name)
+        let out = voices.newClipURL(voiceName: voice.name, language: settings.language)
         let started = Date()
         let kind = self.kind
         Task {
@@ -385,6 +399,12 @@ struct SpeakView: View {
 struct ClipsView: View {
     @EnvironmentObject var voices: VoiceStore
     @EnvironmentObject var player: Player
+    @State private var clipToRename: Clip?
+    @State private var clipToDelete: Clip?
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(get: { clipToDelete != nil }, set: { if !$0 { clipToDelete = nil } })
+    }
 
     var body: some View {
         NavigationStack {
@@ -402,18 +422,84 @@ struct ClipsView: View {
                                 .font(.title)
                         }
                         .buttonStyle(.borderless)
-                        Text(clip.title).lineLimit(2)
+                        VStack(alignment: .leading) {
+                            Text(clip.title).lineLimit(2)
+                            if let label = clip.languageLabel {
+                                Text(label).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         ShareLink(item: clip.url) { Image(systemName: "square.and.arrow.up") }
                             .buttonStyle(.borderless)
                     }
-                }
-                .onDelete { idx in
-                    for c in idx.map({ voices.clips[$0] }) { voices.delete(c) }
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { clipToDelete = clip }
+                        Button("Rename") { clipToRename = clip }.tint(.blue)
+                    }
+                    .contextMenu {
+                        Button { clipToRename = clip } label: { Label("Rename", systemImage: "pencil") }
+                        Button(role: .destructive) { clipToDelete = clip } label: { Label("Delete", systemImage: "trash") }
+                    }
                 }
             }
             .navigationTitle("Clips")
+            .sheet(item: $clipToRename) { c in
+                RenameSheet(name: c.title, label: c.languageLabel) { voices.rename(c, to: $0) }
+            }
+            .confirmationDialog("Delete \(clipToDelete?.displayName ?? "")?", isPresented: deleteBinding,
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { if let c = clipToDelete { voices.delete(c) } }
+            } message: {
+                Text("This clip will be removed from this iPhone.")
+            }
             .onAppear { voices.refresh() }
         }
+    }
+}
+
+// MARK: - Rename
+
+/// Edit the name; the "(Language)" label is shown but can't be changed.
+struct RenameSheet: View {
+    @State var name: String
+    let label: String?
+    let onSave: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        TextField("Name", text: $name)
+                            .focused($focused)
+                            .submitLabel(.done)
+                            .onSubmit(save)
+                        if let label {
+                            Text("(\(label))").foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("The language in brackets stays the same. If the name is already taken, a number is added so nothing is overwritten.")
+                }
+            }
+            .navigationTitle("Rename")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.height(220)])
+    }
+
+    private func save() {
+        onSave(name)
+        dismiss()
     }
 }

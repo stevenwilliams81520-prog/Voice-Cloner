@@ -1,14 +1,52 @@
 import Foundation
 import AudioCommon
 
+/// Fixed language labels shown in brackets after voice and clip names, e.g. "Steven (Cymraeg)".
+enum LanguageLabel {
+    /// Safe for file names: "Basa (Cameroon)" → "Basa - Cameroon", no slashes, colons or brackets.
+    static func of(_ code: String) -> String {
+        let raw = rawName(code)
+        let cleaned = raw
+            .replacingOccurrences(of: " (", with: " - ")
+            .components(separatedBy: CharacterSet(charactersIn: "()/\\:,;\"*?<>|")).joined()
+            .trimmingCharacters(in: .whitespaces)
+        return cleaned.isEmpty ? code : cleaned
+    }
+
+    private static func rawName(_ code: String) -> String {
+        switch code {
+        case "cy": return "Cymraeg"
+        case "en": return "English"
+        default:
+            return Language.omnivoice.first { $0.code == code }?.name
+                ?? Locale(identifier: "en_GB").localizedString(forLanguageCode: code)
+                ?? code
+        }
+    }
+
+    /// Splits "Name (Label)" into ("Name", "Label"). No brackets → (whole, nil).
+    static func split(_ stem: String) -> (name: String, label: String?) {
+        guard stem.hasSuffix(")"), let open = stem.lastIndex(of: "("), open > stem.startIndex else {
+            return (stem, nil)
+        }
+        let name = stem[..<open].trimmingCharacters(in: .whitespaces)
+        let label = String(stem[stem.index(after: open)..<stem.index(before: stem.endIndex)])
+        return name.isEmpty ? (stem, nil) : (name, label)
+    }
+}
+
 struct Voice: Identifiable, Hashable {
+    /// The editable part of the name, e.g. "Steven".
     let name: String
     let url: URL
     /// What was said in the recording (helps OmniVoice). nil if unknown.
     var transcript: String?
     /// Language the recording was spoken in, e.g. "en" or "cy".
     var language: String
-    var id: String { name }
+    /// File name without extension, e.g. "Steven (Cymraeg)". Unique.
+    var id: String { url.deletingPathExtension().lastPathComponent }
+    var languageLabel: String { LanguageLabel.of(language) }
+    var displayName: String { "\(name) (\(languageLabel))" }
 
     /// Length of the saved clip (16-bit mono 24 kHz WAV).
     var seconds: Double {
@@ -30,7 +68,12 @@ struct Clip: Identifiable, Hashable {
     let url: URL
     let date: Date
     var id: URL { url }
-    var title: String { url.deletingPathExtension().lastPathComponent }
+    private var parts: (name: String, label: String?) { LanguageLabel.split(url.deletingPathExtension().lastPathComponent) }
+    /// The editable part of the name.
+    var title: String { parts.name }
+    /// The fixed language label (may be nil for clips made before labels existed).
+    var languageLabel: String? { parts.label }
+    var displayName: String { languageLabel.map { "\(title) (\($0))" } ?? title }
 }
 
 enum VoiceError: LocalizedError {
@@ -76,10 +119,14 @@ final class VoiceStore: ObservableObject {
             .map { url -> Voice in
                 let infoURL = url.deletingPathExtension().appendingPathExtension("json")
                 let info = (try? Data(contentsOf: infoURL)).flatMap { try? JSONDecoder().decode(VoiceInfo.self, from: $0) }
-                return Voice(name: url.deletingPathExtension().lastPathComponent, url: url,
-                             transcript: info?.transcript, language: info?.language ?? "en")
+                let lang = info?.language ?? "en"
+                let stem = url.deletingPathExtension().lastPathComponent
+                // Strip the "(Label)" suffix to get the editable name.
+                let parts = LanguageLabel.split(stem)
+                let name = parts.label == LanguageLabel.of(lang) ? parts.name : stem
+                return Voice(name: name, url: url, transcript: info?.transcript, language: lang)
             }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
         clips = ((try? fm.contentsOfDirectory(at: clipsDir, includingPropertiesForKeys: [.creationDateKey])) ?? [])
             .filter { $0.pathExtension.lowercased() == "wav" }
             .map { url in
@@ -96,10 +143,25 @@ final class VoiceStore: ObservableObject {
         return cleaned.isEmpty ? "My voice" : cleaned
     }
 
-    /// Converts any recording (wav, m4a, mp3...) into a clean 24 kHz reference clip.
-    /// Returns the length in seconds that was kept.
+    /// A file URL in `dir` named "<name> (<label>).<ext>" that doesn't exist yet.
+    /// Never overwrites: adds " 2", " 3"… to the name until it's free.
+    static func freeURL(in dir: URL, name: String, label: String?, ext: String, ignoring: URL? = nil) -> URL {
+        let fm = FileManager.default
+        var n = 1
+        while true {
+            let base = n == 1 ? name : "\(name) \(n)"
+            let file = label.map { "\(base) (\($0)).\(ext)" } ?? "\(base).\(ext)"
+            let url = dir.appendingPathComponent(file)
+            if url == ignoring || !fm.fileExists(atPath: url.path) { return url }
+            n += 1
+        }
+    }
+
+    /// Converts any recording (wav, m4a, mp3...) into a clean 24 kHz reference clip,
+    /// saved as a NEW voice (existing voices are never overwritten).
+    /// Returns the saved voice's display name and length in seconds.
     @discardableResult
-    func saveVoice(from source: URL, name: String, transcript: String?, language: String) throws -> Double {
+    func saveVoice(from source: URL, name: String, transcript: String?, language: String) throws -> (name: String, seconds: Double) {
         var samples = try AudioFileLoader.load(url: source, targetSampleRate: Self.sampleRate)
         samples = Self.trimSilence(samples, sampleRate: Self.sampleRate)
         // Shorten long pauses inside the clip, as OmniVoice's own preparation does.
@@ -111,15 +173,40 @@ final class VoiceStore: ObservableObject {
         let peak = samples.map { abs($0) }.max() ?? 1
         if peak > 0 { samples = samples.map { $0 * (0.95 / peak) } }
 
-        let url = voicesDir.appendingPathComponent(Self.cleanName(name) + ".wav")
-        try? FileManager.default.removeItem(at: url)
+        let url = Self.freeURL(in: voicesDir, name: Self.cleanName(name),
+                               label: LanguageLabel.of(language), ext: "wav")
         try WAVWriter.write(samples: samples, sampleRate: Self.sampleRate, to: url)
         let cleanTranscript = transcript?.trimmingCharacters(in: .whitespacesAndNewlines)
         let info = VoiceInfo(transcript: (cleanTranscript?.isEmpty ?? true) ? nil : cleanTranscript,
                              language: language)
         try JSONEncoder().encode(info).write(to: url.deletingPathExtension().appendingPathExtension("json"))
         refresh()
-        return seconds
+        return (url.deletingPathExtension().lastPathComponent, seconds)
+    }
+
+    /// Renames the editable part of a voice; the "(Language)" label stays.
+    func rename(_ voice: Voice, to newName: String) {
+        let target = Self.freeURL(in: voicesDir, name: Self.cleanName(newName),
+                                  label: voice.languageLabel, ext: "wav", ignoring: voice.url)
+        guard target != voice.url else { return }
+        let fm = FileManager.default
+        do {
+            try fm.moveItem(at: voice.url, to: target)
+            let oldInfo = voice.url.deletingPathExtension().appendingPathExtension("json")
+            if fm.fileExists(atPath: oldInfo.path) {
+                try fm.moveItem(at: oldInfo, to: target.deletingPathExtension().appendingPathExtension("json"))
+            }
+        } catch {}
+        refresh()
+    }
+
+    /// Renames the editable part of a clip; its "(Language)" label stays.
+    func rename(_ clip: Clip, to newName: String) {
+        let target = Self.freeURL(in: clipsDir, name: Self.cleanName(newName), label: clip.languageLabel,
+                                  ext: "wav", ignoring: clip.url)
+        guard target != clip.url else { return }
+        try? FileManager.default.moveItem(at: clip.url, to: target)
+        refresh()
     }
 
     func delete(_ voice: Voice) {
@@ -133,10 +220,12 @@ final class VoiceStore: ObservableObject {
         refresh()
     }
 
-    func newClipURL(voiceName: String) -> URL {
+    /// e.g. "Steven 2026-12-15 13-20 (Cymraeg).wav", never replacing an existing clip.
+    func newClipURL(voiceName: String, language: String) -> URL {
         let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        return clipsDir.appendingPathComponent("\(voiceName) \(f.string(from: Date())).wav")
+        f.dateFormat = "yyyy-MM-dd HH-mm"
+        return Self.freeURL(in: clipsDir, name: Self.cleanName("\(voiceName) \(f.string(from: Date()))"),
+                            label: LanguageLabel.of(language), ext: "wav")
     }
 
     /// Any pause longer than `keepMs` inside the clip is shortened to `keepMs`
