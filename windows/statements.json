@@ -1,0 +1,72 @@
+{
+  "note": "Statements read aloud to make a voice (about 10 seconds each). Shared by the iPhone and Windows apps. 'sounds' are words with sounds English doesn't have, recorded one by one in the '<language> + English' option; the IPA and hints are only a guide for the reader.",
+  "english": "Hello, my name is Steven, and this is my natural speaking voice. On a quiet Thursday morning, the fox jumped over a crooked fence and vanished behind the old stone church.",
+  "mixedEnglish": "Hello, my name is Steven, and this is my natural speaking voice.",
+  "languages": [
+    {
+      "code": "cy",
+      "english": "Welsh",
+      "native": "Cymraeg",
+      "statement": "Helo, Steven ydw i, a dyma fy llais naturiol. Ar fore tawel ym mis Rhagfyr, roedd y gwynt yn chwythu dros y mynydd, a'r defaid yn cysgodi wrth y wal gerrig.",
+      "sounds": [
+        {"word": "Llan", "ipa": "/ɬan/", "hint": "ll: tongue on the roof of your mouth for an 'l', then blow air out the sides"},
+        {"word": "chwarae", "ipa": "/ˈχwarai/", "hint": "ch: the throaty sound in Scottish 'loch'"},
+        {"word": "yng Nghymru", "ipa": "/əŋ ˈŋ̊əmrɨ/", "hint": "ngh: a breathy 'ng'; u: like 'ee' said with the tongue pulled back"},
+        {"word": "rhaglen", "ipa": "/ˈr̥aglɛn/", "hint": "rh: a breathy rolled 'r'"},
+        {"word": "fy nhad", "ipa": "/və n̥ad/", "hint": "nh: a breathy 'n'"}
+      ]
+    },
+    {
+      "code": "ga",
+      "english": "Irish",
+      "native": "Gaeilge",
+      "statement": "Dia duit, is mise Steven, agus seo é mo ghlór nádúrtha. Ar maidin chiúin i mí na Nollag, bhí an ghaoth ag séideadh thar na sléibhte.",
+      "sounds": [
+        {"word": "Gaeilge", "ipa": "/ˈɡeːlʲɟə/", "hint": "slender 'lg': say 'l' and 'g' with the middle of your tongue raised, as if about to say 'y'"},
+        {"word": "loch", "ipa": "/lˠɔx/", "hint": "ch: the throaty sound in Scottish 'loch'; broad 'l' with the tongue pressed against the teeth"},
+        {"word": "dhá", "ipa": "/ɣaː/", "hint": "dh: a soft gargled 'g', the voiced version of 'ch'"},
+        {"word": "bhfuil", "ipa": "/wɪlʲ/", "hint": "bhf: just a 'w'; slender 'l' at the end"},
+        {"word": "fear", "ipa": "/fʲaɾˠ/", "hint": "slender 'f' (a hint of 'y' after it) and a single tapped 'r'"}
+      ]
+    },
+    {
+      "code": "br",
+      "english": "Breton",
+      "native": "Brezhoneg",
+      "statement": "Demat, Steven eo ma anv, ha setu ma mouezh naturel. Ur mintin sioul e miz Kerzu, e c'hwezhe an avel war ar menez.",
+      "sounds": [
+        {"word": "Brezhoneg", "ipa": "/breˈzõːnek/", "hint": "o before n: a nasal 'o', like French 'bon'"},
+        {"word": "c'hoari", "ipa": "/ˈxwaːri/", "hint": "c'h: the throaty sound in Scottish 'loch'"},
+        {"word": "deñved", "ipa": "/ˈdẽːvet/", "hint": "eñ: a nasal 'e', air through the nose; the 'n' isn't said"},
+        {"word": "leun", "ipa": "/løːn/", "hint": "eu: say 'ay' with rounded lips, like French 'peu'"},
+        {"word": "Breizh", "ipa": "/brɛjs/", "hint": "zh at the end of a word: an 's' sound; 'r' at the back of the throat"}
+      ]
+    },
+    {
+      "code": "kw",
+      "english": "Cornish",
+      "native": "Kernewek",
+      "statement": "Dydh da, Steven yw ow hanow, ha hemm yw ow lev. Myttin kosel yn mis Kevardhu, an gwyns a hwytha war an menydh.",
+      "sounds": [
+        {"word": "lagh", "ipa": "/laːx/", "hint": "gh: the throaty sound in Scottish 'loch'"},
+        {"word": "hwel", "ipa": "/ʍɛːl/", "hint": "hw: a breathy 'w', as in old-fashioned 'which'"},
+        {"word": "tus", "ipa": "/tyːz/", "hint": "u: say 'ee' with rounded lips, like French 'tu'"},
+        {"word": "leun", "ipa": "/lœːn/", "hint": "eu: say 'eh' with rounded lips, like French 'peur'"},
+        {"word": "Kernewek", "ipa": "/kɛrˈnɛwɛk/", "hint": "a lightly rolled 'r'"}
+      ]
+    },
+    {
+      "code": "gv",
+      "english": "Manx",
+      "native": "Gaelg",
+      "statement": "Moghrey mie, she Steven my ennym, as shoh my choraa dooghyssagh. Er moghrey kiune ayns mee ny Nollick, va'n gheay sheidey harrish y clieau.",
+      "sounds": [
+        {"word": "loch", "ipa": "/lɒx/", "hint": "ch: the throaty sound in Scottish 'loch'"},
+        {"word": "dooghyssagh", "ipa": "/ˈduːɣəsəx/", "hint": "gh in the middle: a soft gargled 'g'; gh at the end: like 'loch'"},
+        {"word": "gheay", "ipa": "/ɣeː/", "hint": "gh at the start: a soft gargled 'g'"},
+        {"word": "Mannin", "ipa": "/ˈmanʲinʲ/", "hint": "slender 'nn' and 'n': a hint of 'y', like the 'ny' in 'canyon'"},
+        {"word": "Gaelg", "ipa": "/ɡilk/", "hint": "sounds like 'gilk'"}
+      ]
+    }
+  ]
+}

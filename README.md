@@ -16,6 +16,8 @@ Read a short statement, then type anything and hear it in your own voice, in Eng
 
 **Files are never overwritten.** Names look like `Steven (Cymraeg)`. Rename by swiping left (the language in brackets stays fixed), and deleting asks first.
 
+**Statements:** on My Voice, pick a language from the menu: English, Cymraeg (Welsh), Gaeilge (Irish), Brezhoneg (Breton), Kernewek (Cornish) or Gaelg (Manx). Then choose the statement in full, or **<language> + English**: an English sentence followed by five words with that language's own sounds, each recorded separately with IPA and tips, then joined. All the wording is in `VoiceCloner/statements.json`, shared with the Windows app.
+
 **Tip:** OmniVoice copies the accent of your recording. Record the **Cymraeg** statement for natural Welsh, and the English one for English.
 
 ## iPhone app

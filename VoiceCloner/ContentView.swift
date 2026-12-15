@@ -24,7 +24,11 @@ struct CaptureView: View {
     @EnvironmentObject var voices: VoiceStore
     @EnvironmentObject var player: Player
     @StateObject private var recorder = Recorder()
-    @State private var statement: Statement = .english
+    @AppStorage("statementLanguage") private var statementLanguage = "en"
+    @AppStorage("statementMixed") private var statementMixed = false
+    private var statement: Statement {
+        Statement(language: statementLanguage, mixed: statementLanguage != "en" && statementMixed)
+    }
     @State private var name = "Steven"
     @State private var importedIsStatement = true
     @State private var importedTranscript = ""
@@ -54,10 +58,18 @@ struct CaptureView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Statement", selection: $statement) {
-                        ForEach(Statement.allCases) { Text($0.label).tag($0) }
+                    Picker("Language", selection: $statementLanguage) {
+                        Text("English").tag("en")
+                        ForEach(Statement.languages) { Text($0.menuTitle).tag($0.code) }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
+                    if let info = statement.info {
+                        Picker("Statement", selection: $statementMixed) {
+                            Text(info.native).tag(false)
+                            Text("\(info.native) + English").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     Text(statement.text)
                         .font(.title3)
                         .lineSpacing(4)
@@ -66,8 +78,8 @@ struct CaptureView: View {
                     Text("Read this out loud")
                 } footer: {
                     Text(statement.parts == nil
-                         ? "About 10 seconds. Quiet room, your normal voice, phone a hand's width from your mouth, and read it exactly as written. Record the Cymraeg one too so Welsh comes out in your own accent."
-                         : "Record the English sentence first, then each Welsh word on its own. A tick shows each part is done. When they're all ticked, join them into one voice.")
+                         ? "About 10 seconds. Quiet room, your normal voice, phone a hand's width from your mouth, and read it exactly as written. Can't read the language? Choose the \"+ English\" option instead."
+                         : "Record the English sentence first, then each word on its own, using the IPA and tips as a guide. A tick shows each part is done. When they're all ticked, join them into one voice.")
                 }
 
                 if let parts = statement.parts {
@@ -512,13 +524,14 @@ struct SpeakView: View {
     private func matchLanguageToVoice() {
         if nativeMode { return }   // your voice can be any language in native-accent mode
         guard let v = voice else { return }
-        let code = v.language == "en-cy" ? "cy" : v.language   // English + Welsh sounds → Welsh
+        // "<language> + English" voices (e.g. "en-kw") default to that language.
+        let code = v.language.hasPrefix("en-") ? String(v.language.dropFirst(3)) : v.language
         if kind.languages.contains(where: { $0.code == code }) { settings.language = code }
     }
 
     private var accentNote: String? {
         guard kind == .omnivoice, let v = voice, v.language != settings.language,
-              !(v.language == "en-cy" && settings.language == "cy") else { return nil }
+              v.language != "en-\(settings.language)" else { return nil }
         let recorded = LanguageLabel.of(v.language)
         return "This voice was recorded in \(recorded), so it will carry that accent. For a native accent, choose \"Native speaker\" above, or record the statement in this language."
     }

@@ -37,27 +37,49 @@ def read(name):
         return f.read().strip()
 
 
-STATEMENTS = {"English": ("en", read("reading_script.txt")),
-              "Cymraeg": ("cy", read("reading_script_cy.txt")),
-              "English + Welsh sounds": ("en-cy", read("reading_script_en_cy.txt"))}
+# Statements live in statements.json (shared with the iPhone app).
+# Keys: "en" = English, "kw" = Cornish in full, "en-kw" = an English sentence then Cornish
+# sound words, recorded part by part and joined.
+_S = json.loads(read("statements.json"))
+STMT_LANGS = {l["code"]: l for l in _S["languages"]}
+STMT_LANG_CHOICES = [("English", "en")] + [(f'{l["native"]} ({l["english"]})', l["code"]) for l in _S["languages"]]
 
-# "English + Welsh sounds" is recorded one part at a time, then joined.
-MIXED = "English + Welsh sounds"
-MIXED_PARTS = [("Hello, my name is Steven, and this is my natural speaking voice.", ""),
-               ("Llan", "/ɬan/"), ("chwarae", "/ˈχwarai/"), ("yng Nghymru", "/əŋ ˈŋ̊əmrɨ/"),
-               ("rhaglen", "/ˈr̥aglɛn/"), ("fy nhad", "/və n̥ad/")]
 
-# Pronunciation help for the "English + Welsh sounds" statement (not part of the transcript).
-WELSH_SOUNDS = """**How to say the Welsh words** (northern pronunciation)
+def stmt_key(lang, mode):
+    return lang if lang == "en" or mode != "mixed" else f"en-{lang}"
 
-| Word | IPA | Tip |
-|---|---|---|
-| Llan | /ɬan/ | *ll*: tongue on the roof of your mouth for an 'l', then blow air out the sides |
-| chwarae | /ˈχwarai/ | *ch*: the throaty sound in Scottish 'loch' |
-| yng Nghymru | /əŋ ˈŋ̊əmrɨ/ | *ngh*: a breathy 'ng'; *u*: like 'ee' with the tongue pulled back |
-| rhaglen | /ˈr̥aglɛn/ | *rh*: a breathy rolled 'r' |
-| fy nhad | /və n̥ad/ | *nh*: a breathy 'n' |
-"""
+
+def stmt_label(key):
+    if key == "en":
+        return "English"
+    if key.startswith("en-"):
+        return f'{STMT_LANGS[key[3:]]["native"]} + English'
+    return STMT_LANGS[key]["native"]
+
+
+def stmt_sounds(key):
+    return STMT_LANGS[key[3:]]["sounds"] if key.startswith("en-") else []
+
+
+def statement_text(key):
+    if key == "en":
+        return _S["english"]
+    if key.startswith("en-"):
+        return _S["mixedEnglish"] + " " + ", ".join(w["word"] for w in stmt_sounds(key)) + "."
+    return STMT_LANGS[key]["statement"]
+
+
+def stmt_parts(key):
+    """[(text, ipa)] for a part-by-part statement."""
+    return [(_S["mixedEnglish"], "")] + [(w["word"], w["ipa"]) for w in stmt_sounds(key)]
+
+
+def sounds_md(key):
+    rows = "\n".join(f'| {w["word"]} | {w["ipa"]} | {w["hint"]} |' for w in stmt_sounds(key))
+    return ("**How to say the words**\n\n| Word | IPA | Tip |\n|---|---|---|\n" + rows) if rows else ""
+
+
+N_PARTS = 6   # English sentence + 5 words for every language
 
 # ---------------------------------------------------------------- languages
 _omni_rows = json.loads(read("omnivoice_languages.json"))
@@ -182,8 +204,10 @@ def safe_name(name):
 
 def lang_label(code):
     """Fixed label shown in brackets, e.g. 'Cymraeg'. Safe for file names."""
+    if code.startswith("en-"):
+        return "English + " + lang_label(code[3:])
     raw = {"cy": "Cymraeg", "ga": "Gaeilge", "br": "Brezhoneg", "kw": "Kernewek", "gv": "Gaelg",
-           "en": "English", "en-cy": "English + Cymraeg"}.get(code) or _by_id.get(code, code)
+           "en": "English"}.get(code) or _by_id.get(code, code)
     raw = raw.replace(" (", " - ")
     return re.sub(r'[()/\\:,;"*?<>|]', "", raw).strip() or code
 
@@ -258,7 +282,7 @@ def save_voice(audio_path, name, statement, is_statement, typed_text):
                 "so record just the statement or use a shorter clip."), gr.update()
     peak = np.max(np.abs(y)) or 1.0
     y = 0.95 * y / peak
-    lang, text = STATEMENTS[statement]
+    lang, text = statement, statement_text(statement)
     name = free_stem(VOICES_DIR, safe_name(name), lang_label(lang))   # never overwrites
     transcript = text if is_statement else ((typed_text or "").strip() or None)
     sf.write(os.path.join(VOICES_DIR, name + ".wav"), y, sr)
@@ -266,7 +290,7 @@ def save_voice(audio_path, name, statement, is_statement, typed_text):
         json.dump({"transcript": transcript, "language": lang}, f, ensure_ascii=False)
     note = "" if transcript else " No transcript, so this voice works with Chatterbox only."
     gr.Info(f"Voice saved as '{name}'")
-    return f"✅ Saved voice '{name}' ({dur:.1f}s, {statement}).{note}", gr.update(choices=list_voices(), value=name)
+    return f"✅ Saved voice '{name}' ({dur:.1f}s, {stmt_label(statement)}).{note}", gr.update(choices=list_voices(), value=name)
 
 
 def save_and_clear(audio_path, name, statement, is_statement, typed_text):
@@ -275,13 +299,16 @@ def save_and_clear(audio_path, name, statement, is_statement, typed_text):
     return msg, dd, (None if msg.startswith("✅") else gr.update())
 
 
-def parts_status(*paths):
-    lines = [("✅ " if p else "⬜ ") + (f"**{w}** {ipa}" if ipa else w) for p, (w, ipa) in zip(paths, MIXED_PARTS)]
+def parts_status(key, *paths):
+    if not key.startswith("en-"):
+        return ""
+    parts = stmt_parts(key)
+    lines = [("✅ " if p else "⬜ ") + (f"**{w}** {ipa}" if ipa else w) for p, (w, ipa) in zip(paths, parts)]
     done = sum(1 for p in paths if p)
-    return f"**Recorded {done}/{len(MIXED_PARTS)}**\n\n" + "\n\n".join(lines)
+    return f"**Recorded {done}/{len(parts)}**\n\n" + "\n\n".join(lines)
 
 
-def join_and_save(name, *paths):
+def join_and_save(name, key, *paths):
     """Trim each part, join them with short pauses, and save as one voice."""
     if not all(paths):
         return ("Record every part first.", gr.update()) + tuple(gr.update() for _ in paths)
@@ -293,7 +320,7 @@ def join_and_save(name, *paths):
         pieces += [y, np.zeros(int(0.3 * sr), dtype=np.float32)]
     tmp = os.path.join(OUTPUT_DIR, "_joined_tmp.wav")
     sf.write(tmp, np.concatenate(pieces[:-1]), sr)
-    msg, dd = save_voice(tmp, name, MIXED, True, "")
+    msg, dd = save_voice(tmp, name, key, True, "")
     os.remove(tmp)
     ok = msg.startswith("✅")
     return (msg, dd) + tuple((None if ok else gr.update()) for _ in paths)
@@ -458,7 +485,7 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
 
     note = ""
     if (model_kind == OMNI and accent != NATIVE and info.get("language") != language
-            and not (info.get("language") == "en-cy" and language == "cy")):
+            and info.get("language") != f"en-{language}"):
         rec = lang_label(info.get("language", "en"))
         note = (f"\n\nThis voice was recorded in {rec}, so it carries that accent. For a native accent, "
                 "choose Accent: Native speaker, or record the statement in this language.")
@@ -469,7 +496,7 @@ def generate(text, voice, model_kind, language, exaggeration, cfg_weight, temper
 def on_model_change(kind, voice):
     langs = OMNI_LANGS if kind == OMNI else CB_LANGS
     want = voice_info(voice).get("language", "en") if voice else "en"
-    want = "cy" if want == "en-cy" else want     # English + Welsh sounds -> speak Welsh
+    want = want[3:] if want.startswith("en-") else want   # "<language> + English" voices speak that language
     codes = [c for _, c in langs]
     is_omni = kind == OMNI
     return (gr.update(choices=langs, value=want if want in codes else "en",
@@ -498,13 +525,17 @@ with gr.Blocks(title="Voice Cloner") as demo:
     with gr.Tab("1. Capture your voice"):
         gr.Markdown("Read the statement (about 10 seconds) exactly as written, in your normal voice: quiet room, "
                     "mic a hand's width away, no music or TV. Record the **Cymraeg** one too so Welsh comes out in your own accent.")
-        stmt = gr.Radio(list(STATEMENTS), value="English", label="Statement")
-        stmt_text = gr.Textbox(value=STATEMENTS["English"][1], label="Statement to read", lines=3, interactive=False)
-        sounds_help = gr.Markdown(WELSH_SOUNDS, visible=False)
+        with gr.Row():
+            stmt_lang = gr.Dropdown(STMT_LANG_CHOICES, value="en", label="Language")
+            stmt_mode = gr.Radio([("In full", "full"), ("+ English", "mixed")], value="full",
+                                 label="Statement", visible=False)
+        stmt = gr.State("en")      # "en", "kw" or "en-kw"
+        stmt_text = gr.Textbox(value=statement_text("en"), label="Statement to read", lines=3, interactive=False)
+        sounds_help = gr.Markdown("", visible=False)
         with gr.Group(visible=False) as parts_box:
             part_audios = [gr.Audio(sources=["microphone"], type="filepath",
-                                    label=f"{i + 1}. {w}  {ipa}".strip()) for i, (w, ipa) in enumerate(MIXED_PARTS)]
-            parts_md = gr.Markdown(parts_status(*[None] * len(MIXED_PARTS)))
+                                    label=f"Part {i + 1}") for i in range(N_PARTS)]
+            parts_md = gr.Markdown("")
             join_btn = gr.Button("Join the parts and save voice", variant="primary")
         rec = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Record or upload (wav/mp3/m4a)")
         is_stmt = gr.Checkbox(value=True, label="The recording is me reading the statement above")
@@ -561,15 +592,26 @@ with gr.Blocks(title="Voice Cloner") as demo:
         out_audio = gr.Audio(label="Result", type="filepath")
         out_info = gr.Markdown()
 
-    stmt.change(lambda s: STATEMENTS[s][1], stmt, stmt_text)
-    stmt.change(lambda s: gr.update(visible=s == "English + Welsh sounds"), stmt, sounds_help)
+    def on_statement(lang, mode):
+        key = stmt_key(lang, mode)
+        mixed = key.startswith("en-")
+        native = STMT_LANGS[lang]["native"] if lang != "en" else ""
+        mode_upd = gr.update(visible=lang != "en",
+                             choices=[(native or "In full", "full"), (f"{native} + English", "mixed")])
+        labels = [gr.update(label=f"{i + 1}. {w}  {ipa}".strip(), value=None)
+                  for i, (w, ipa) in enumerate(stmt_parts(key))] if mixed else [gr.update(value=None)] * N_PARTS
+        return ([key, statement_text(key), gr.update(value=sounds_md(key), visible=mixed), mode_upd,
+                 gr.update(visible=mixed), gr.update(visible=not mixed), gr.update(visible=not mixed),
+                 gr.update(visible=not mixed), parts_status(key, *[None] * N_PARTS)] + labels)
+
+    stmt_outputs = [stmt, stmt_text, sounds_help, stmt_mode, parts_box, rec, is_stmt, save_btn, parts_md] + part_audios
+    stmt_lang.change(on_statement, [stmt_lang, stmt_mode], stmt_outputs)
+    stmt_mode.change(on_statement, [stmt_lang, stmt_mode], stmt_outputs)
     is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed)
     save_btn.click(save_and_clear, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd, rec])
-    stmt.change(lambda s: [gr.update(visible=s == MIXED)] + [gr.update(visible=s != MIXED)] * 3,
-                stmt, [parts_box, rec, is_stmt, save_btn])
     for a in part_audios:
-        a.change(parts_status, part_audios, parts_md)
-    join_btn.click(join_and_save, [vname] + part_audios, [save_msg, voice_dd] + part_audios)
+        a.change(parts_status, [stmt] + part_audios, parts_md)
+    join_btn.click(join_and_save, [vname, stmt] + part_audios, [save_msg, voice_dd] + part_audios)
     refresh.click(lambda: gr.update(choices=list_voices()), None, voice_dd)
     del_btn.click(delete_voice, voice_dd, [voice_msg, voice_dd])
     ren_btn.click(rename_voice, [voice_dd, new_name], [voice_msg, voice_dd])

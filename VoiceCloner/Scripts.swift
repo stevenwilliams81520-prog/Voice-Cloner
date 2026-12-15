@@ -2,66 +2,80 @@ import Foundation
 
 /// The statements the user reads aloud (about 10 seconds each: OmniVoice clones
 /// best from a 3–10 s reference, and Chatterbox only uses the first ~10 s).
-/// The text is also given to OmniVoice
-/// as the transcript of the recording, which helps it copy the voice.
-enum Statement: String, CaseIterable, Identifiable {
-    case english = "en"
-    case welsh = "cy"
-    /// For people who can't read Welsh: an English sentence, then Welsh words
-    /// with sounds English doesn't have. The voice is tagged "en-cy".
-    case englishWelshSounds = "en-cy"
+/// The text is also given to OmniVoice as the transcript of the recording.
+/// The wording lives in statements.json, shared with the Windows app.
+struct StatementLanguage: Decodable, Identifiable, Hashable {
+    let code: String
+    let english: String
+    let native: String
+    let statement: String
+    let sounds: [Statement.Sound]
+    var id: String { code }
+
+    /// e.g. "Kernewek (Cornish)"
+    var menuTitle: String { "\(native) (\(english))" }
+}
+
+private struct StatementFile: Decodable {
+    let english: String
+    let mixedEnglish: String
+    let languages: [StatementLanguage]
+}
+
+private let statementFile: StatementFile = {
+    guard let url = Bundle.main.url(forResource: "statements", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let file = try? JSONDecoder().decode(StatementFile.self, from: data)
+    else {
+        return StatementFile(
+            english: "Hello, my name is Steven, and this is my natural speaking voice.",
+            mixedEnglish: "Hello, my name is Steven, and this is my natural speaking voice.",
+            languages: [])
+    }
+    return file
+}()
+
+/// What the user reads: English, a language in full (e.g. Kernewek), or
+/// "<language> + English" (an English sentence, then that language's sound words one by one).
+struct Statement: Hashable, Identifiable {
+    /// "en", or the language code, e.g. "kw".
+    let language: String
+    /// true = "<language> + English" (recorded part by part).
+    let mixed: Bool
+
+    static let english = Statement(language: "en", mixed: false)
+    static var languages: [StatementLanguage] { statementFile.languages }
+
+    struct Sound: Decodable, Identifiable, Hashable {
+        let word: String
+        let ipa: String
+        let hint: String
+        var id: String { word }
+    }
 
     var id: String { rawValue }
 
+    /// Saved as the voice's language: "kw" for Cornish, "en-kw" for Cornish + English.
+    var rawValue: String { mixed ? "en-\(language)" : language }
+
+    var info: StatementLanguage? { Self.languages.first { $0.code == language } }
+
     var label: String {
-        switch self {
-        case .english: return "English"
-        case .welsh: return "Cymraeg"
-        case .englishWelshSounds: return "English + Welsh"
-        }
+        guard let info else { return "English" }
+        return mixed ? "\(info.native) + English" : info.native
     }
 
-    /// Statements recorded one piece at a time: the English sentence, then each Welsh word.
-    /// The pieces are joined into one clip. nil = recorded in one go.
+    var sounds: [Sound] { mixed ? (info?.sounds ?? []) : [] }
+
+    /// Recorded one piece at a time (the English sentence, then each word), then joined.
+    /// nil = recorded in one go.
     var parts: [String]? {
-        guard self == .englishWelshSounds else { return nil }
-        return [Self.mixedEnglish] + sounds.map(\.word)
-    }
-
-    private static let mixedEnglish = "Hello, my name is Steven, and this is my natural speaking voice."
-
-    /// The language OmniVoice should default to for voices made from this statement.
-    var targetLanguage: String { self == .english ? "en" : "cy" }
-
-    /// Pronunciation help shown under the statement (not part of the transcript).
-    struct Sound: Identifiable { let word: String; let ipa: String; let hint: String; var id: String { word } }
-
-    var sounds: [Sound] {
-        guard self == .englishWelshSounds else { return [] }
-        return [
-            Sound(word: "Llan", ipa: "/ɬan/", hint: "ll: tongue on the roof of your mouth for an 'l', then blow air out the sides"),
-            Sound(word: "chwarae", ipa: "/ˈχwarai/", hint: "ch: the throaty sound in Scottish 'loch'"),
-            Sound(word: "yng Nghymru", ipa: "/əŋ ˈŋ̊əmrɨ/", hint: "ngh: a breathy 'ng'; u: like 'ee' said with the tongue pulled back"),
-            Sound(word: "rhaglen", ipa: "/ˈr̥aglɛn/", hint: "rh: a breathy rolled 'r'"),
-            Sound(word: "fy nhad", ipa: "/və n̥ad/", hint: "nh: a breathy 'n'"),
-        ]
+        guard mixed else { return nil }
+        return [statementFile.mixedEnglish] + sounds.map(\.word)
     }
 
     var text: String {
-        switch self {
-        case .english:
-            return """
-            Hello, my name is Steven, and this is my natural speaking voice. \
-            On a quiet Thursday morning, the fox jumped over a crooked fence and vanished behind the old stone church.
-            """
-        case .englishWelshSounds:
-            return Self.mixedEnglish + " " + sounds.map(\.word).joined(separator: ", ") + "."
-        case .welsh:
-            return """
-            Helo, Steven ydw i, a dyma fy llais naturiol. \
-            Ar fore tawel ym mis Rhagfyr, roedd y gwynt yn chwythu dros y mynydd, \
-            a'r defaid yn cysgodi wrth y wal gerrig.
-            """
-        }
+        if mixed { return statementFile.mixedEnglish + " " + sounds.map(\.word).joined(separator: ", ") + "." }
+        return info?.statement ?? statementFile.english
     }
 }

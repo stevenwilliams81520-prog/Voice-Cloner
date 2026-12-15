@@ -15,6 +15,9 @@ The first OmniVoice generate downloads the model (a few GB) and loads it in the 
 - **OmniVoice:** Welsh, Irish, Breton, Cornish, Manx and 600+ languages. It uses your statement's transcript for a closer match.
 - **Chatterbox / Turbo / Multilingual:** expressive English (Turbo is faster), plus 23 languages in Multilingual.
 
+## Statements
+Pick a language (English, Welsh, Irish, Breton, Cornish, Manx), then the statement in full or **+ English** (an English sentence, then five words recorded one by one with IPA and tips, joined into one voice). The wording is in `statements.json`.
+
 ## Native accent (languages you don't speak)
 On tab 1, open **Languages you don't speak** and upload 5-15 s of a native speaker plus exactly what they say. On Speak, choose OmniVoice, the language and **Accent: Native speaker**. OmniVoice speaks with the native pronunciation, then Chatterbox converts it to your voice.
 
