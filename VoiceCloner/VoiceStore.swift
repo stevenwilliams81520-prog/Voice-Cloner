@@ -114,12 +114,15 @@ final class VoiceStore: ObservableObject {
     static let maxSeconds = 20.0
     let voicesDir: URL
     let clipsDir: URL
+    /// .abvoice files saved by the Convert tab or "Save as .abvoice" (shown in the Files app).
+    let voiceFilesDir: URL
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         voicesDir = docs.appendingPathComponent("Voices", isDirectory: true)
         clipsDir = docs.appendingPathComponent("Clips", isDirectory: true)
-        for d in [voicesDir, clipsDir] {
+        voiceFilesDir = docs.appendingPathComponent("Voice files", isDirectory: true)
+        for d in [voicesDir, clipsDir, voiceFilesDir] {
             try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         }
         refresh()
@@ -197,6 +200,41 @@ final class VoiceStore: ObservableObject {
         try JSONEncoder().encode(info).write(to: url.deletingPathExtension().appendingPathExtension("json"))
         refresh()
         return (url.deletingPathExtension().lastPathComponent, seconds)
+    }
+
+    // MARK: .abvoice files (shared with the Convert tab and Audiobook Studio)
+
+    /// Writes an .abvoice file into "Voice files" (never overwriting) and returns its URL.
+    func writeABVoice(_ file: ABVoiceFile) throws -> URL {
+        let url = Self.freeURL(in: voiceFilesDir, name: Self.cleanName(file.name), label: file.label, ext: "abvoice")
+        try JSONEncoder().encode(file).write(to: url)
+        return url
+    }
+
+    /// Builds an .abvoice file from a saved voice.
+    func abvoice(for voice: Voice) throws -> ABVoiceFile {
+        let samples = try AudioFileLoader.load(url: voice.url, targetSampleRate: Self.sampleRate)
+        let speakLang = voice.language.hasPrefix("en-") ? String(voice.language.dropFirst(3)) : voice.language
+        return ABVoiceFile(name: voice.name, label: voice.languageLabel, language: voice.language,
+                           transcript: voice.transcript ?? "", native: voice.isNative,
+                           settings: voice.isNative ? nil : .defaults(model: "omnivoice", language: speakLang),
+                           sampleRate: Self.sampleRate, pcm16: ABVoiceFile.encode(samples))
+    }
+
+    /// Saves a voice as an .abvoice file in "Voice files". Returns the file.
+    func exportABVoice(_ voice: Voice) throws -> URL {
+        try writeABVoice(try abvoice(for: voice))
+    }
+
+    /// Adds the voice in an .abvoice file to My Voice (never replacing an existing voice).
+    /// Returns the saved voice's display name.
+    @discardableResult
+    func importABVoice(_ file: ABVoiceFile) throws -> String {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("abvoice-import.wav")
+        try? FileManager.default.removeItem(at: tmp)
+        try WAVWriter.write(samples: file.samples24k, sampleRate: Self.sampleRate, to: tmp)
+        return try saveVoice(from: tmp, name: file.name, transcript: file.transcript,
+                             language: file.language, native: file.native).name
     }
 
     /// Renames the editable part of a voice; the "(Language)" label stays.

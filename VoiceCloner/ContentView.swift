@@ -13,6 +13,8 @@ struct ContentView: View {
                 .tabItem { Label("Speak", systemImage: "waveform") }
             ClipsView()
                 .tabItem { Label("Clips", systemImage: "music.note.list") }
+            ConverterView()
+                .tabItem { Label("Convert", systemImage: "arrow.triangle.2.circlepath") }
         }
         .environmentObject(player)
     }
@@ -35,6 +37,10 @@ struct CaptureView: View {
     @State private var voiceToRename: Voice?
     @State private var voiceToDelete: Voice?
     @State private var addingNative = false
+    @State private var importingABVoice = false
+    /// The last .abvoice saved from My Voice, offered in a share sheet.
+    @State private var exportedFile: SavedFile?
+    @State private var savedTitle = "Voice saved"
     /// Parts of a multi-part statement that have been recorded (ticked).
     @State private var partsDone: Set<Int> = []
     /// Shown in a "Voice saved" alert after a successful save.
@@ -170,6 +176,15 @@ struct CaptureView: View {
                         ForEach(voices.myVoices) { voiceRow($0) }
                     }
                 }
+                Section {
+                    Button {
+                        importingABVoice = true
+                    } label: {
+                        Label("Import .abvoice files…", systemImage: "square.and.arrow.down.on.square")
+                    }
+                } footer: {
+                    Text("Voice files from the Convert tab, another device or Audiobook Studio. Existing voices are never replaced. To save a voice as a file, swipe left on it or long-press it.")
+                }
                 if !voices.nativeClips.isEmpty {
                     Section("Speaker clips (clear speech & native accents)") {
                         ForEach(voices.nativeClips) { voiceRow($0) }
@@ -177,7 +192,7 @@ struct CaptureView: View {
                 }
             }
             .navigationTitle("My Voice")
-            .alert("Voice saved", isPresented: savedBinding) {
+            .alert(savedTitle, isPresented: savedBinding) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(savedMessage ?? "")
@@ -186,6 +201,26 @@ struct CaptureView: View {
                 if recorder.isRecording { recorder.stop() }
                 recorder.discard()
                 partsDone = []
+            }
+            .fileImporter(isPresented: $importingABVoice, allowedContentTypes: [.item],
+                          allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result else { return }
+                importABVoices(urls)
+            }
+            .sheet(item: $exportedFile) { file in
+                let url = file.url
+                NavigationStack {
+                    VStack(spacing: 16) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(.green)
+                        Text("Saved \(url.lastPathComponent)").font(.headline).multilineTextAlignment(.center)
+                        Text("It's in Files › On My iPhone › Voice Cloner › Voice files.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        ShareLink(item: url) { Label("Share or send it", systemImage: "square.and.arrow.up") }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { exportedFile = nil } } }
+                }
+                .presentationDetents([.medium])
             }
             .sheet(isPresented: $addingNative) { NativeClipSheet().environmentObject(voices) }
             .sheet(item: $voiceToRename) { v in
@@ -235,11 +270,38 @@ struct CaptureView: View {
                 .swipeActions {
                     Button("Delete", role: .destructive) { voiceToDelete = v }
                     Button("Rename") { voiceToRename = v }.tint(.blue)
+                    Button("Save file") { exportVoice(v) }.tint(.green)
                 }
                 .contextMenu {
                     Button { voiceToRename = v } label: { Label("Rename", systemImage: "pencil") }
+                    Button { exportVoice(v) } label: { Label("Save as .abvoice", systemImage: "doc.badge.arrow.up") }
                     Button(role: .destructive) { voiceToDelete = v } label: { Label("Delete", systemImage: "trash") }
                 }
+    }
+
+    private func exportVoice(_ v: Voice) {
+        do {
+            exportedFile = SavedFile(url: try voices.exportABVoice(v))
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch {
+            message = "Couldn't save the file: \(error.localizedDescription)"
+        }
+    }
+
+    private func importABVoices(_ urls: [URL]) {
+        var added: [String] = [], bad: [String] = []
+        for picked in urls {
+            do {
+                let url = try AudioImport.copyPicked(picked)
+                added.append(try voices.importABVoice(try ABVoiceFile.read(url)))
+            } catch {
+                bad.append("\(picked.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        if !added.isEmpty { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        savedTitle = added.isEmpty ? "Nothing imported" : "Voices imported"
+        savedMessage = (added.isEmpty ? "Nothing imported." : "Imported:\n" + added.joined(separator: "\n"))
+            + (bad.isEmpty ? "" : "\n\nNot imported:\n" + bad.joined(separator: "\n"))
     }
 
     /// Saves a new voice. On success: an alert confirms it, a success haptic plays and the
@@ -254,6 +316,7 @@ struct CaptureView: View {
             player.stop()
             recorder.discard()
             message = nil
+            savedTitle = "Voice saved"
             savedMessage = text
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             return true
@@ -811,4 +874,10 @@ struct NativeClipSheet: View {
             }
         }
     }
+}
+
+/// A file just saved, for the "Saved" sheet.
+struct SavedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
 }
