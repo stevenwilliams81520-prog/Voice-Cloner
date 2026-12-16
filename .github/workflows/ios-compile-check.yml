@@ -11,6 +11,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Use the newest Xcode (speech-swift needs the iOS 26 SDK)
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          echo "Using ${X:-default}"; [ -n "$X" ] && sudo xcode-select -s "$X"; xcodebuild -version
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Build (simulator, unsigned)
