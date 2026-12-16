@@ -5,6 +5,12 @@ Read a short statement, then type anything and hear it in your own voice, in Eng
 - **`/` (this folder)**: native iPhone app (SwiftUI), built with Codemagic
 - **`windows/`**: Windows app (runs in your browser), see `windows/README.md`
 
+## Clip editor and .abvoice files
+- **iPhone:** the **Edit** tab opens audio or video from Files, a saved voice, or an .abvoice file. My Voice also has *Edit recording* (your take, each "+ English" part, and a saved voice via swipe / touch and hold), and imported clips and speaker clips open in the editor first. An edited saved voice is saved as a new voice; the original is never overwritten. Code: `VoiceCloner/ClipEditor.swift`.
+- **Windows:** tab **3. Edit clip** (`windows/clip_editor.html`, using `windows/clipedit.js`, the same editor as Audiobook Studio's `src/clipedit.js`; keep the two copies the same).
+- Editing: select on the waveform, then Delete (closes the gap) or Silence (keeps the timing) a cough, click or wrong word; Keep only this; Cut / Copy / Paste; add a file or a new recording at the playhead; Quieten background (gentle noise gate); Remove rumble (80 Hz high-pass); Level volume; Undo / Redo; zoom.
+- **.abvoice** (Audiobook Studio's voice file: JSON with the recording as base64 16-bit PCM, its words, language and label): *Upload .abvoice files* and *Download (all) as .abvoice* on My Voice (iPhone) and 3. Edit clip (Windows). Uploads never replace an existing voice.
+
 ## Models
 | | OmniVoice (default) | Chatterbox |
 |---|---|---|

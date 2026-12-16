@@ -8,6 +8,10 @@
 ## Use
 1. **Capture your voice:** choose English or Cymraeg, read the statement, and save. Record both if you want both languages in your own accent.
 2. **Speak:** pick the voice, model, language and text, then Generate. Results go in `outputs\`.
+3. **Edit clip:** open audio or a video (the sound is taken from it), one of your saved voices, or an .abvoice file. The editor cuts out coughs, clicks and wrong words (Delete closes the gap, Silence keeps the timing), keeps just the part you want, cuts/copies/pastes, stitches in more files or a new recording, quietens background noise, removes low rumble and levels the volume, with Undo/Redo. Then save it as a new voice (or speaker clip), or download it as .abvoice or WAV.
+
+## Moving voices (.abvoice)
+On **3. Edit clip**, *Upload .abvoice files* adds voices saved on another device (never replacing one you have), and *Download* saves one voice or all of them (zip). The same files work in the iPhone Voice Cloner and in Audiobook Studio.
 
 The first OmniVoice generate downloads the model (a few GB) and loads it in the background, so expect a wait. After that it's quick.
 

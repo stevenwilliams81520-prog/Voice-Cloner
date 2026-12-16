@@ -1,0 +1,30 @@
+# Compiles the iPhone app for the simulator (no signing) to catch Swift errors before a Codemagic build.
+name: iOS compile check
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['VoiceCloner/**', 'project.yml', '.github/workflows/ios-compile-check.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode (speech-swift needs the iOS 26 SDK)
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          echo "Using ${X:-default}"; [ -n "$X" ] && sudo xcode-select -s "$X"; xcodebuild -version
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build (simulator, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build -project VoiceCloner.xcodeproj -scheme VoiceCloner \
+            -destination 'generic/platform=iOS Simulator' \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee build.log | grep -E "error:|warning: .*(ClipEditor|ContentView|VoiceStore)|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: build-log, path: build.log }

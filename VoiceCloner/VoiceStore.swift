@@ -177,8 +177,15 @@ final class VoiceStore: ObservableObject {
     @discardableResult
     func saveVoice(from source: URL, name: String, transcript: String?, language: String,
                    native: Bool = false) throws -> (name: String, seconds: Double) {
-        var samples = try AudioFileLoader.load(url: source, targetSampleRate: Self.sampleRate)
-        samples = Self.trimSilence(samples, sampleRate: Self.sampleRate)
+        let samples = try AudioFileLoader.load(url: source, targetSampleRate: Self.sampleRate)
+        return try saveVoice(samples: samples, name: name, transcript: transcript, language: language, native: native)
+    }
+
+    /// Same as above, from samples already at 24 kHz (for example from the clip editor).
+    @discardableResult
+    func saveVoice(samples input: [Float], name: String, transcript: String?, language: String,
+                   native: Bool = false) throws -> (name: String, seconds: Double) {
+        var samples = Self.trimSilence(input, sampleRate: Self.sampleRate)
         // Shorten long pauses inside the clip, as OmniVoice's own preparation does.
         samples = Self.shortenPauses(samples, sampleRate: Self.sampleRate)
         let seconds = Double(samples.count) / Double(Self.sampleRate)
@@ -285,5 +292,110 @@ final class VoiceStore: ObservableObject {
         while end > start, !loud(end) { end -= frame }
         let pad = sampleRate / 10   // keep 100 ms either side
         return Array(s[max(0, start - pad)..<min(s.count, end + frame + pad)])
+    }
+}
+
+
+// MARK: - .abvoice files (shared with Audiobook Studio)
+
+/// Audiobook Studio's voice file: JSON with the recording as base64 16-bit PCM.
+struct ABVoiceFile: Codable {
+    var format: String
+    var version: Int?
+    var name: String?
+    var label: String?
+    var language: String?
+    var transcript: String?
+    var native: Bool?
+    var sampleRate: Int?
+    var pcm16: String
+    static let formatName = "audiobook-studio-voice"
+}
+
+enum ABVoiceError: LocalizedError {
+    case notVoice(String)
+    var errorDescription: String? {
+        switch self {
+        case .notVoice(let n): return "\(n) isn't an .abvoice file saved from Voice Cloner or Audiobook Studio."
+        }
+    }
+}
+
+extension VoiceStore {
+    func samples(of voice: Voice) throws -> [Float] {
+        try AudioFileLoader.load(url: voice.url, targetSampleRate: Self.sampleRate)
+    }
+
+    static func pcm16Base64(_ s: [Float]) -> String {
+        var bytes = [UInt8](repeating: 0, count: s.count * 2)
+        for (i, v) in s.enumerated() {
+            let c = v.isFinite ? max(-1, min(1, v)) : 0
+            let x = Int16(c < 0 ? c * 32768 : c * 32767)
+            let u = UInt16(bitPattern: x)
+            bytes[2 * i] = UInt8(u & 0xff)
+            bytes[2 * i + 1] = UInt8(u >> 8)
+        }
+        return Data(bytes).base64EncodedString()
+    }
+
+    static func floats(fromPCM16 data: Data) -> [Float] {
+        let bytes = [UInt8](data)
+        let n = bytes.count / 2
+        var out = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let u = UInt16(bytes[2 * i]) | (UInt16(bytes[2 * i + 1]) << 8)
+            out[i] = Float(Int16(bitPattern: u)) / 32768
+        }
+        return out
+    }
+
+    /// Writes an .abvoice file to a temporary folder (for the share sheet / Save to Files).
+    func makeABVoice(samples: [Float], name: String, language: String, transcript: String?, native: Bool) throws -> URL {
+        let label = LanguageLabel.of(language)
+        let file = ABVoiceFile(format: ABVoiceFile.formatName, version: 1, name: Self.cleanName(name), label: label,
+                               language: language, transcript: transcript ?? "", native: native,
+                               sampleRate: Self.sampleRate, pcm16: Self.pcm16Base64(samples))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("abvoice", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("\(Self.cleanName(name)) (\(label)).abvoice")
+        try? FileManager.default.removeItem(at: url)
+        try JSONEncoder().encode(file).write(to: url)
+        return url
+    }
+
+    func exportABVoice(_ voice: Voice) throws -> URL {
+        try makeABVoice(samples: try samples(of: voice), name: voice.name, language: voice.language,
+                        transcript: voice.transcript, native: voice.isNative)
+    }
+
+    /// Reads an .abvoice file: its recording and details.
+    static func readABVoice(_ url: URL) throws -> (samples: [Float], file: ABVoiceFile) {
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(ABVoiceFile.self, from: data),
+              file.format == ABVoiceFile.formatName,
+              let pcm = Data(base64Encoded: file.pcm16) else { throw ABVoiceError.notVoice(url.lastPathComponent) }
+        var s = floats(fromPCM16: pcm)
+        if let sr = file.sampleRate, sr != sampleRate, sr > 0 {
+            s = AudioFileLoader.resample(s, from: sr, to: sampleRate, quality: .mastering)
+        }
+        return (s, file)
+    }
+
+    /// Adds the voice in an .abvoice file. Existing voices are never replaced: a number is added if the name is taken.
+    @discardableResult
+    func importABVoice(_ url: URL) throws -> String {
+        let (s, file) = try Self.readABVoice(url)
+        let language = file.language ?? "en"
+        let target = Self.freeURL(in: voicesDir, name: Self.cleanName(file.name ?? "Imported voice"),
+                                  label: LanguageLabel.of(language), ext: "wav")
+        try WAVWriter.write(samples: s, sampleRate: Self.sampleRate, to: target)
+        let t = file.transcript?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let info = VoiceInfo(transcript: (t?.isEmpty ?? true) ? nil : t, language: language,
+                             native: (file.native ?? false) ? true : nil)
+        try JSONEncoder().encode(info).write(to: target.deletingPathExtension().appendingPathExtension("json"))
+        refresh()
+        return target.deletingPathExtension().lastPathComponent
     }
 }

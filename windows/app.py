@@ -8,6 +8,9 @@ Two on-device voice cloning models:
 
 Tab 1: read a statement (English or Cymraeg) -> saved as a voice
 Tab 2: type text -> spoken in that voice, saved to /outputs
+Tab 3: clip editor (clip_editor.html + clipedit.js, served below): cut out unwanted sounds,
+       trim, cut/copy/paste and stitch audio or video, then save it as a voice;
+       .abvoice files (shared with Audiobook Studio) are uploaded and downloaded there too
 """
 
 import os
@@ -17,6 +20,10 @@ import time
 import datetime
 import subprocess
 import threading
+import base64
+import io
+import zipfile
+import webbrowser
 
 import numpy as np
 import soundfile as sf
@@ -526,6 +533,138 @@ def on_voice_change(voice, kind):
     lang_update, _, _ = on_model_change(kind, voice)
     return path, lang_update
 
+# ---------------------------------------------------------------- clip editor + .abvoice files
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, Response
+
+ABVOICE = "audiobook-studio-voice"
+web = FastAPI()
+
+
+def _all_voices():
+    return [f[:-4] for f in sorted(os.listdir(VOICES_DIR)) if f.lower().endswith(".wav")]
+
+
+def _pcm16(y):
+    return base64.b64encode((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()).decode()
+
+
+def _from_pcm16(b64):
+    return np.frombuffer(base64.b64decode(b64), dtype="<i2").astype(np.float32) / 32768
+
+
+def _abvoice(stem):
+    info = voice_info(stem)
+    y, _ = librosa.load(os.path.join(VOICES_DIR, stem + ".wav"), sr=24000, mono=True)
+    lang = info.get("language", "en")
+    return {"format": ABVOICE, "version": 1, "name": split_label(stem)[0], "label": lang_label(lang),
+            "language": lang, "transcript": info.get("transcript") or "", "native": bool(info.get("native")),
+            "sampleRate": 24000, "pcm16": _pcm16(y)}
+
+
+def _write_voice(y, sr, name, language, transcript, native):
+    stem = free_stem(VOICES_DIR, safe_name(name), lang_label(language))   # never overwrites
+    sf.write(os.path.join(VOICES_DIR, stem + ".wav"), y, sr)
+    meta = {"transcript": (transcript or "").strip() or None, "language": language}
+    if native:
+        meta["native"] = True
+    with open(os.path.join(VOICES_DIR, stem + ".json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    return stem
+
+
+@web.get("/clip-editor", response_class=HTMLResponse)
+def clip_editor_page():
+    return read("clip_editor.html")
+
+
+@web.get("/clip-editor/clipedit.js")
+def clip_editor_js():
+    return FileResponse(os.path.join(APP_DIR, "clipedit.js"), media_type="text/javascript")
+
+
+@web.get("/clip-editor/api/info")
+def clip_editor_info():
+    seen, langs = set(), []
+    for label, code in [("English", "en")] + [(f'{l["native"]} ({l["english"]})', l["code"]) for l in _S["languages"]] + OMNI_LANGS:
+        if code not in seen:
+            seen.add(code)
+            langs.append({"code": code, "name": label, "label": lang_label(code)})
+    vs = []
+    for stem in _all_voices():
+        info = voice_info(stem)
+        vs.append({"stem": stem, "name": split_label(stem)[0], "language": info.get("language", "en"),
+                   "label": lang_label(info.get("language", "en")),
+                   "transcript": info.get("transcript") or "", "native": bool(info.get("native"))})
+    return {"voices": vs, "languages": langs}
+
+
+@web.get("/clip-editor/api/voice/{stem}")
+def clip_editor_voice(stem: str):
+    if stem not in _all_voices():
+        return Response(status_code=404)
+    return FileResponse(os.path.join(VOICES_DIR, stem + ".wav"), media_type="audio/wav")
+
+
+@web.post("/clip-editor/api/save")
+async def clip_editor_save(req: Request):
+    """An edited clip -> a new voice, prepared the same way as recordings on tab 1."""
+    d = await req.json()
+    if not (d.get("transcript") or "").strip():
+        return {"ok": False, "message": "Type exactly what the clip says first."}
+    sr = int(d.get("sampleRate") or 24000)
+    y = shorten_pauses(_from_pcm16(d["pcm16"]), sr)
+    dur = len(y) / sr
+    if dur < 3:
+        return {"ok": False, "message": f"That's only {dur:.1f}s of speech after trimming silence. A voice needs at least 3 seconds (about 10 is best)."}
+    if dur > MAX_REF_SECONDS:
+        return {"ok": False, "message": f"That's {dur:.0f}s of speech. Keep 5-15 seconds: open the editor, select the part you want and use Keep only this."}
+    y = 0.95 * y / (np.max(np.abs(y)) or 1.0)
+    native = bool(d.get("native"))
+    stem = _write_voice(y, sr, d.get("name") or ("Speaker" if native else "My voice"), d.get("language") or "en",
+                        d.get("transcript"), native)
+    where = "Pronunciation: Native speaker / clear speech on the Speak tab" if native else "the Speak tab (press ↻)"
+    return {"ok": True, "message": f"✅ Saved '{stem}' ({dur:.1f}s). Use it from {where}.", "stem": stem}
+
+
+@web.post("/clip-editor/api/import")
+async def clip_editor_import(req: Request):
+    """Adds the voice in an .abvoice file; never replaces an existing one."""
+    try:
+        d = await req.json()
+        if d.get("format") != ABVOICE or not d.get("pcm16"):
+            raise ValueError
+        y = _from_pcm16(d["pcm16"])
+        sr = int(d.get("sampleRate") or 24000)
+        stem = _write_voice(y, sr, d.get("name") or "Imported voice", d.get("language") or "en",
+                            d.get("transcript"), bool(d.get("native")))
+        return {"ok": True, "stem": stem}
+    except Exception:
+        return JSONResponse({"ok": False}, status_code=400)
+
+
+@web.get("/clip-editor/api/export/{stem}")
+def clip_editor_export(stem: str):
+    if stem not in _all_voices():
+        return Response(status_code=404)
+    return Response(json.dumps(_abvoice(stem), ensure_ascii=False), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{_quote(stem)}.abvoice"})
+
+
+@web.get("/clip-editor/api/export-all")
+def clip_editor_export_all():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for stem in _all_voices():
+            z.writestr(stem + ".abvoice", json.dumps(_abvoice(stem), ensure_ascii=False))
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": "attachment; filename=Voice Cloner voices.zip"})
+
+
+def _quote(s):
+    from urllib.parse import quote
+    return quote(s)
+
 # ---------------------------------------------------------------- UI
 
 
@@ -549,6 +688,7 @@ with gr.Blocks(title="Voice Cloner") as demo:
             parts_md = gr.Markdown("")
             join_btn = gr.Button("Join the parts and save voice", variant="primary")
         rec = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Record or upload (wav/mp3/m4a)")
+        gr.Markdown("To cut out coughs or background noise, stitch clips, or use the sound from a video, use the **3. Edit clip** tab.")
         is_stmt = gr.Checkbox(value=True, label="The recording is me reading the statement above")
         typed = gr.Textbox(label="Otherwise, type exactly what the recording says", lines=2, visible=False)
         vname = gr.Textbox(label="Voice name", value="Steven")
@@ -606,6 +746,10 @@ with gr.Blocks(title="Voice Cloner") as demo:
         out_audio = gr.Audio(label="Result", type="filepath")
         out_info = gr.Markdown()
 
+    with gr.Tab("3. Edit clip"):
+        gr.HTML('<iframe src="/clip-editor" title="Clip editor" '
+                'style="width:100%;height:1500px;border:0;border-radius:12px"></iframe>')
+
     def on_statement(lang, mode):
         key = stmt_key(lang, mode)
         mixed = key.startswith("en-")
@@ -641,4 +785,8 @@ with gr.Blocks(title="Voice Cloner") as demo:
                         accent, native_dd], [out_audio, out_info])
 
 if __name__ == "__main__":
-    demo.queue().launch(inbrowser=True, server_name="127.0.0.1")
+    import uvicorn
+    demo.queue()
+    app = gr.mount_gradio_app(web, demo, path="/")   # the clip editor's pages sit beside the Gradio app
+    threading.Timer(2.0, lambda: webbrowser.open("http://127.0.0.1:7860")).start()
+    uvicorn.run(app, host="127.0.0.1", port=7860)

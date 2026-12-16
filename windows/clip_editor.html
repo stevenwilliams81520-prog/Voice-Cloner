@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit clip · Voice Cloner</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1115);--ink:light-dark(#111,#eef0f4);--muted:light-dark(#6b6b75,#9aa1ad);--line:light-dark(#dedee6,#2a2e37);--field:light-dark(#f4f4f7,#171a21);--panel:light-dark(#fff,#171a21);--accent:#ea580c;--accent-ink:#fff;--acc-soft:light-dark(#ffedd5,#3b1d0a);--danger:light-dark(#111,#fff);--ok:light-dark(#13866f,#4ade80);--bad:light-dark(#d6342c,#ff6b5b)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:8px 4px 40px}
+h2{font-size:18px;margin:22px 0 10px}
+button,.btnl{font:inherit;font-weight:600;min-height:42px;padding:0 16px;border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button.p,.btn.p{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.btn{border:1px solid var(--line);border-radius:10px}.btn.sm{min-height:36px;padding:4px 12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.btns.full .btn{flex:1}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.muted{color:var(--muted);font-size:14px}
+.card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px;background:var(--panel)}
+#drop{display:grid;place-items:center;text-align:center;border:2px dashed var(--line);border-radius:14px;min-height:120px;padding:16px;cursor:pointer}
+#drop.on{border-color:var(--accent);background:var(--acc-soft)}
+.wave{height:130px;background:var(--field);border-radius:12px;margin-top:12px;cursor:pointer}
+.wave canvas{width:100%;height:100%;display:block}
+.stats{display:flex;gap:26px;align-items:baseline;flex-wrap:wrap;margin-top:10px}
+.stats b{font-size:24px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px 18px}
+label.f{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+input[type=text],select,textarea{width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:10px;font:inherit}
+textarea{min-height:90px;resize:vertical}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:0;border-radius:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#msg{margin-top:10px;font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<p class="muted" style="margin:0">Cut out coughs, clicks and background noise, keep just the part you want, and stitch clips together, then save it as a voice. Everything stays on this PC.</p>
+
+<h2>1 · Open</h2>
+<label id="drop" for="file"><div><b>Choose or drop an audio or video file</b><div class="muted">WAV, MP3, M4A, FLAC, OGG, MP4, MOV, WEBM… or an .abvoice file</div><div id="fname" class="muted" style="margin-top:4px"></div></div></label>
+<input type="file" id="file" hidden>
+<div class="row">
+<select id="saved" style="flex:1 1 260px"><option value="">Open one of my saved voices…</option></select>
+<button id="openSaved">Open</button>
+</div>
+
+<div id="ed" hidden>
+<h2>2 · Clip</h2>
+<div class="wave" id="wave" title="Open the editor"><canvas id="cv"></canvas></div>
+<div class="row">
+<button class="p" id="edit">✂ Edit, cut and stitch…</button>
+<button id="play">▶ Play</button>
+<button id="addf">+ Add another file at the end</button>
+<button id="reset">Start again</button>
+</div>
+<div class="stats"><div><b id="len">0.0 s</b> <span class="muted">long</span></div><div id="verdict"></div></div>
+
+<h2>3 · Save</h2>
+<div class="grid">
+<div><label class="f">This clip is</label><div class="seg"><button id="kMine" aria-pressed="true">My voice</button><button id="kNative" aria-pressed="false">A speaker clip</button></div>
+<p class="muted" id="kHelp" style="margin:6px 0 0"></p></div>
+<div><label class="f" for="name">Name</label><input type="text" id="name" maxlength="40" value="Steven"></div>
+<div><label class="f" for="lang">Language spoken in the clip</label><select id="lang"></select></div>
+</div>
+<div style="margin-top:12px"><label class="f" for="text">Exactly what the clip says, word for word</label><textarea id="text" placeholder="OmniVoice needs the exact words."></textarea></div>
+<div class="row">
+<button class="p" id="save">Save as a new voice</button>
+<button id="dlAbv">Download as .abvoice</button>
+<button id="dlWav">Download as WAV</button>
+</div>
+<p class="muted">Saving trims silence at each end, shortens long pauses and levels the volume, then checks the speech is 3–20 seconds. Existing voices are never replaced. After saving, press ↻ next to the voice list on the Speak tab.</p>
+<div id="msg" aria-live="polite"></div>
+</div>
+
+<h2>Move voices between devices</h2>
+<div class="card">
+<p class="muted" style="margin-top:0">An <b>.abvoice</b> file holds a voice's recording, its words and language. It works in Voice Cloner and Audiobook Studio, on Windows and iPhone.</p>
+<div class="row">
+<label class="btnl" for="upAbv">Upload .abvoice files…</label><input type="file" id="upAbv" multiple hidden>
+<select id="dlOne" style="flex:1 1 220px"><option value="">Download one voice…</option></select>
+<a class="btnl" id="dlAll" href="/clip-editor/api/export-all" download>Download all as .abvoice (zip)</a>
+</div>
+<div id="moveMsg" class="muted" style="margin-top:8px" aria-live="polite"></div>
+</div>
+</main>
+
+<script src="/clip-editor/clipedit.js"></script>
+<script>
+{
+const SR=24000,$=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let pcm=null,kind='mine',voices=[],actx=null,src=null;
+
+/* ---------- audio helpers ---------- */
+const peakOf=s=>{let p=0;for(let i=0;i<s.length;i++){const v=Math.abs(s[i]);if(v>p)p=v}return p};
+async function resample(f,from){if(from===SR)return f;const len=Math.max(1,Math.round(f.length*SR/from));const ctx=new OfflineAudioContext(1,len,SR),b=ctx.createBuffer(1,f.length,from);b.copyToChannel(f,0);const s=ctx.createBufferSource();s.buffer=b;s.connect(ctx.destination);s.start();return(await ctx.startRendering()).getChannelData(0).slice()}
+async function decode(ab){const ctx=new (window.AudioContext||window.webkitAudioContext)();try{const b=await ctx.decodeAudioData(ab);const n=b.length,m=new Float32Array(n);for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)m[i]+=d[i]/b.numberOfChannels}return await resample(m,b.sampleRate)}finally{ctx.close&&ctx.close()}}
+function toB64(f){const a=new Int16Array(f.length);for(let i=0;i<f.length;i++){const v=Math.max(-1,Math.min(1,f[i]||0));a[i]=v<0?v*32768:v*32767}const u=new Uint8Array(a.buffer);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function fromB64(b){const bin=atob(b),n=bin.length>>1,f=new Float32Array(n);for(let i=0;i<n;i++){let v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);if(v>=32768)v-=65536;f[i]=v/32768}return f}
+function wavBlob(f){const n=f.length,buf=new ArrayBuffer(44+n*2),dv=new DataView(buf);const w=(o,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(o+i,s.charCodeAt(i))};w(0,'RIFF');dv.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,SR,true);dv.setUint32(28,SR*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);w(36,'data');dv.setUint32(40,n*2,true);for(let i=0;i<n;i++){const v=Math.max(-1,Math.min(1,f[i]));dv.setInt16(44+i*2,v<0?v*32768:v*32767,true)}return new Blob([buf],{type:'audio/wav'})}
+function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
+const cleanName=s=>(s||'').replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'My voice';
+const langName=c=>{const o=[...$('lang').options].find(o=>o.value===c);return o?o.dataset.label:c};
+
+/* ---------- voices and languages from the app ---------- */
+async function loadInfo(){
+  try{
+    const r=await (await fetch('/clip-editor/api/info')).json();
+    voices=r.voices;
+    if(!$('lang').options.length)$('lang').innerHTML=r.languages.map(l=>`<option value="${esc(l.code)}" data-label="${esc(l.label)}">${esc(l.name)}</option>`).join('');
+    const opts=voices.map(v=>`<option value="${esc(v.stem)}">${esc(v.stem)}${v.native?' · speaker clip':''}</option>`).join('');
+    $('saved').innerHTML='<option value="">Open one of my saved voices…</option>'+opts;
+    $('dlOne').innerHTML='<option value="">Download one voice…</option>'+opts;
+    $('dlAll').hidden=!voices.length;
+  }catch(e){$('moveMsg').textContent='Couldn’t reach Voice Cloner. Is the black window still open?'}
+}
+
+/* ---------- clip ---------- */
+const cv=$('cv'),wave=$('wave');
+function draw(){if(!pcm)return;const w=cv.clientWidth,h=cv.clientHeight,dpr=devicePixelRatio||1;cv.width=w*dpr;cv.height=h*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);g.fillStyle=getComputedStyle(document.body).color;const step=pcm.length/w,mid=h/2,pk=peakOf(pcm)||1;for(let x=0;x<w;x++){let m=0;const s=Math.floor(x*step),e=Math.min(pcm.length,Math.floor((x+1)*step));for(let i=s;i<e;i+=4){const v=Math.abs(pcm[i]);if(v>m)m=v}const y=Math.max(1,m/pk*mid*.92);g.fillRect(x,mid-y,1,y*2)}}
+new ResizeObserver(draw).observe(wave);
+function update(){
+  $('ed').hidden=!pcm;if(!pcm)return;
+  const s=pcm.length/SR;$('len').textContent=s.toFixed(1)+' s';
+  const v=$('verdict');
+  if(s>30){v.className='bad';v.textContent='Longer than a voice can be: open the editor, select 5–15 seconds and tap “Keep only this”.'}
+  else if(s<3){v.className='bad';v.textContent='Too short: a voice needs at least 3 seconds of speech.'}
+  else{v.className='muted';v.textContent='Aim for 5–15 seconds of clear speech.'}
+  draw();
+}
+function setKind(k){kind=k;$('kMine').setAttribute('aria-pressed',k==='mine');$('kNative').setAttribute('aria-pressed',k==='native');
+  $('kHelp').textContent=k==='native'?'A native speaker (or a clear English speaker) for Pronunciation: Native speaker / clear speech on the Speak tab.':'Your own voice, for the Speak tab.'}
+$('kMine').onclick=()=>setKind('mine');$('kNative').onclick=()=>setKind('native');setKind('mine');
+
+const pick=any=>new Promise(r=>{const i=document.createElement('input');i.type='file';if(!any)i.accept='audio/*,video/*';i.onchange=()=>r(i.files&&i.files[0]);i.click()});
+const readAudio=async f=>{try{return await decode(await f.arrayBuffer())}catch{throw new Error('Couldn’t read the sound in '+f.name+'. Try a WAV, MP3 or M4A copy.')}};
+// recording more inside the editor
+const Rec=(()=>{let st,ctx,node,chunks=[],t0,timer,rate;
+  return{async start(on){st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});ctx=new AudioContext();rate=ctx.sampleRate;const s=ctx.createMediaStreamSource(st);node=ctx.createScriptProcessor(4096,1,1);chunks=[];t0=performance.now();let lv=0;node.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));let q=0;for(let i=0;i<d.length;i++)q+=d[i]*d[i];lv=Math.min(1,Math.max(0,(20*Math.log10(Math.sqrt(q/d.length)+1e-9)+55)/55))};s.connect(node);node.connect(ctx.destination);timer=setInterval(()=>on&&on(lv,(performance.now()-t0)/1000),100)},
+  async stop(){clearInterval(timer);if(!node)return new Float32Array(0);node.disconnect();st.getTracks().forEach(t=>t.stop());const n=chunks.reduce((a,c)=>a+c.length,0),all=new Float32Array(n);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length});await ctx.close();node=null;return resample(all,rate)}}})();
+async function openEditor(){
+  stop();if(!pcm)return;
+  const r=await ClipEditor.open(pcm,{sr:SR,title:'Edit the clip',ok:'Use this',addAudio:async()=>{const f=await pick();return f?readAudio(f):null},record:navigator.mediaDevices?Rec:null,hint:'For a voice, keep 5–15 seconds of clear speech.'});
+  if(r){pcm=r;update()}
+}
+function fillFrom(d){
+  if(d.name)$('name').value=d.name;
+  if(d.language){if(![...$('lang').options].some(o=>o.value===d.language))$('lang').insertAdjacentHTML('afterbegin',`<option value="${esc(d.language)}" data-label="${esc(d.label||d.language)}">${esc(d.label||d.language)}</option>`);$('lang').value=d.language}
+  $('text').value=d.transcript||'';setKind(d.native?'native':'mine');
+}
+async function openFile(f){
+  $('msg').textContent='';
+  if(/\.abvoice$/i.test(f.name)){
+    try{const d=JSON.parse(await f.text());if(d.format!=='audiobook-studio-voice'||!d.pcm16)throw 0;pcm=await resample(fromB64(d.pcm16),d.sampleRate||SR);fillFrom(d);$('fname').textContent=f.name+' · voice file';update()}
+    catch{$('fname').textContent=f.name+' isn’t an .abvoice file.'}
+    return;
+  }
+  $('fname').textContent='Reading '+f.name+'…';
+  try{pcm=await readAudio(f)}catch(e){$('fname').textContent=e.message;return}
+  $('fname').textContent=`${f.name} · ${(pcm.length/SR).toFixed(1)} s`;update();openEditor();
+}
+$('file').onchange=e=>{const f=e.target.files[0];if(f)openFile(f);e.target.value=''};
+const drop=$('drop');
+['dragover','dragenter'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('on')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('on')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)openFile(f)});
+$('openSaved').onclick=async()=>{
+  const stem=$('saved').value;if(!stem)return;
+  try{const r=await fetch('/clip-editor/api/voice/'+encodeURIComponent(stem));if(!r.ok)throw 0;pcm=await decode(await r.arrayBuffer());
+    const v=voices.find(x=>x.stem===stem)||{};fillFrom(v);$('fname').textContent=stem+' · saved voice';update();openEditor()}
+  catch{$('fname').textContent='Couldn’t open '+stem+'.'}
+};
+$('edit').onclick=openEditor;wave.onclick=openEditor;
+$('addf').onclick=async()=>{const f=await pick();if(!f)return;try{const x=await readAudio(f);pcm=ClipEditor._fx.joinAt(pcm,x,SR);$('fname').textContent+=' + '+f.name;update()}catch(e){$('fname').textContent=e.message}};
+$('reset').onclick=()=>{stop();pcm=null;$('fname').textContent='';$('msg').textContent='';update()};
+function stop(){if(src){try{src.onended=null;src.stop()}catch{}src=null}$('play').textContent='▶ Play'}
+$('play').onclick=async()=>{if(src)return stop();if(!pcm)return;actx=actx||new AudioContext();await actx.resume();const b=actx.createBuffer(1,pcm.length,SR);b.copyToChannel(pcm,0);src=actx.createBufferSource();src.buffer=b;src.connect(actx.destination);src.onended=stop;src.start();$('play').textContent='■ Stop'};
+
+/* ---------- save ---------- */
+const details=()=>({name:cleanName($('name').value),language:$('lang').value,label:langName($('lang').value),transcript:$('text').value.trim().replace(/\s+/g,' '),native:kind==='native'});
+function say(t,ok){$('msg').className=ok?'ok':'bad';$('msg').textContent=t}
+$('save').onclick=async()=>{
+  if(!pcm)return;const d=details();
+  if(!d.transcript)return say('Type exactly what the clip says first.');
+  $('save').disabled=true;
+  try{const r=await (await fetch('/clip-editor/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign(d,{sampleRate:SR,pcm16:toB64(pcm)}))})).json();say(r.message,r.ok);if(r.ok)loadInfo()}
+  catch{say('Couldn’t save. Is the Voice Cloner window still open?')}
+  finally{$('save').disabled=false}
+};
+$('dlAbv').onclick=()=>{if(!pcm)return;const d=details();download(new Blob([JSON.stringify({format:'audiobook-studio-voice',version:1,name:d.name,label:d.label,language:d.language,transcript:d.transcript,native:d.native,sampleRate:SR,pcm16:toB64(pcm)})],{type:'application/octet-stream'}),`${d.name} (${d.label}).abvoice`)};
+$('dlWav').onclick=()=>{if(pcm)download(wavBlob(pcm),cleanName($('name').value)+'.wav')};
+
+/* ---------- moving voices ---------- */
+$('upAbv').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;
+  const done=[],bad=[];
+  for(const f of files){try{const r=await (await fetch('/clip-editor/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:await f.text()})).json();if(r.ok)done.push(r.stem);else bad.push(f.name)}catch{bad.push(f.name)}}
+  $('moveMsg').textContent=(done.length?`Added ${done.join(', ')}. Existing voices are never replaced; a number is added if the name is taken. Press ↻ on the Speak tab to see them.`:'Nothing was added.')+(bad.length?` Not voice files: ${bad.join(', ')}.`:'');
+  loadInfo();
+};
+$('dlOne').onchange=e=>{const s=e.target.value;if(!s)return;const a=document.createElement('a');a.href='/clip-editor/api/export/'+encodeURIComponent(s);a.download='';document.body.appendChild(a);a.click();a.remove();e.target.value=''};
+loadInfo();
+}
+</script>
+</body>
+</html>

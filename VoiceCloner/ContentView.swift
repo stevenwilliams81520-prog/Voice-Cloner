@@ -11,6 +11,8 @@ struct ContentView: View {
                 .tabItem { Label("My Voice", systemImage: "mic.fill") }
             SpeakView()
                 .tabItem { Label("Speak", systemImage: "waveform") }
+            EditView()
+                .tabItem { Label("Edit", systemImage: "scissors") }
             ClipsView()
                 .tabItem { Label("Clips", systemImage: "music.note.list") }
         }
@@ -53,6 +55,12 @@ struct CaptureView: View {
     }
     @State private var message: String?
     @State private var importing = false
+    /// What the single file picker is for.
+    private enum PickFor { case clip, abvoice }
+    @State private var pickFor = PickFor.clip
+    @State private var editing: EditRequest?
+    @State private var wordsCheck: WordsCheck?
+    @State private var share: ShareItem?
 
     var body: some View {
         NavigationStack {
@@ -121,6 +129,15 @@ struct CaptureView: View {
                             Label(player.playingURL == rec ? "Stop" : "Listen back",
                                   systemImage: player.playingURL == rec ? "stop.circle" : "play.circle")
                         }
+                        Button {
+                            player.stop()
+                            do {
+                                editing = EditRequest(samples: try ClipAudio.load(rec), title: "Edit your recording",
+                                                      doneTitle: "Done", purpose: .take)
+                            } catch { message = error.localizedDescription }
+                        } label: {
+                            Label("Edit recording", systemImage: "scissors")
+                        }
                         TextField("Voice name", text: $name)
                         Button {
                             save(rec, transcript: statement.text)
@@ -139,12 +156,13 @@ struct CaptureView: View {
                             .lineLimit(2...5)
                     }
                     Button {
+                        pickFor = .clip
                         importing = true
                     } label: {
-                        Label("Use a recording from Files", systemImage: "folder")
+                        Label("Use audio or video from Files", systemImage: "folder")
                     }
                 } footer: {
-                    Text("For example, one made with the Windows version. It should be 5–15 seconds of you speaking in the language picked above.")
+                    Text("For example, one made with the Windows version, or a video. It opens in the editor first, so you can cut out unwanted sounds and keep 5–15 seconds of you speaking in the language picked above.")
                 }
 
                 if let message {
@@ -175,6 +193,27 @@ struct CaptureView: View {
                         ForEach(voices.nativeClips) { voiceRow($0) }
                     }
                 }
+
+                Section {
+                    Button {
+                        pickFor = .abvoice
+                        importing = true
+                    } label: {
+                        Label("Upload .abvoice files", systemImage: "square.and.arrow.down.on.square")
+                    }
+                    if !voices.voices.isEmpty {
+                        Button {
+                            do { share = ShareItem(urls: try voices.voices.map { try voices.exportABVoice($0) }) }
+                            catch { message = error.localizedDescription }
+                        } label: {
+                            Label("Download all as .abvoice", systemImage: "square.and.arrow.up.on.square")
+                        }
+                    }
+                } header: {
+                    Text("Move voices between devices")
+                } footer: {
+                    Text("An .abvoice file holds a voice's recording, its words and language. They work in Audiobook Studio too, on iPhone and Windows. Swipe or touch and hold a voice to download just that one, or to edit its recording.")
+                }
             }
             .navigationTitle("My Voice")
             .alert("Voice saved", isPresented: savedBinding) {
@@ -202,13 +241,79 @@ struct CaptureView: View {
             } message: {
                 Text("Turn it on in Settings > Privacy & Security > Microphone > Voice Cloner.")
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
-                guard case .success(let url) = result else { return }
-                let ok = url.startAccessingSecurityScopedResource()
-                defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                save(url, transcript: importedIsStatement ? statement.text : importedTranscript)
+            .fileImporter(isPresented: $importing,
+                          allowedContentTypes: pickFor == .clip ? [.audio, .movie] : [.item],
+                          allowsMultipleSelection: pickFor == .abvoice) { result in
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                switch pickFor {
+                case .clip:
+                    let url = urls[0]
+                    if url.pathExtension.lowercased() == "abvoice" { return uploadVoices([url]) }
+                    do {
+                        editing = EditRequest(samples: try ClipAudio.loadPicked(url), title: "Edit the clip",
+                                              doneTitle: "Save voice", purpose: .imported)
+                    } catch { message = error.localizedDescription }
+                case .abvoice:
+                    uploadVoices(urls)
+                }
             }
+            .fullScreenCover(item: $editing) { req in
+                ClipEditorView(samples: req.samples, title: req.title, doneTitle: req.doneTitle) { out in
+                    edited(req, out)
+                }
+            }
+            .sheet(item: $wordsCheck) { w in
+                WordsSheet(words: w.voice.transcript ?? "") { words in saveEditedVoice(w, words: words) }
+            }
+            .sheet(item: $share) { ShareSheet(items: $0.urls) }
         }
+    }
+
+    /// What happens to a clip when the editor's Done/Save button is tapped.
+    private func edited(_ req: EditRequest, _ out: [Float]) {
+        do {
+            switch req.purpose {
+            case .take:
+                recorder.lastRecording = try ClipAudio.tempWAV(out, name: "take")
+            case .part(let i):
+                try ClipAudio.wavData(out[...]).write(to: partURL(i))
+                partsDone.insert(i)
+            case .imported:
+                let url = try ClipAudio.tempWAV(out, name: "imported")
+                save(url, transcript: importedIsStatement ? statement.text : importedTranscript)
+            case .voice(let v):
+                // after the editor has closed, ask whether the words still match
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { wordsCheck = WordsCheck(voice: v, samples: out) }
+            case .workspace:
+                break
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// An edited saved voice becomes a new voice; the original is never overwritten.
+    private func saveEditedVoice(_ w: WordsCheck, words: String) {
+        do {
+            let (n, secs) = try voices.saveVoice(samples: w.samples, name: w.voice.name, transcript: words,
+                                                 language: w.voice.language, native: w.voice.isNative)
+            savedMessage = String(format: "Saved the edit as \"%@\" (%.0f seconds). The original \"%@\" is unchanged; delete it if you no longer need it.", n, secs, w.voice.displayName)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch {
+            message = error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+    }
+
+    private func uploadVoices(_ urls: [URL]) {
+        var done: [String] = [], bad: [String] = []
+        for url in urls {
+            do { done.append(try voices.importABVoice(url)) } catch { bad.append(url.lastPathComponent) }
+        }
+        var text = done.isEmpty ? "Nothing was added." : "Added " + done.map { "\"\($0)\"" }.joined(separator: ", ") + ". Existing voices are never replaced; a number is added if the name is taken."
+        if !bad.isEmpty { text += " Not voice files: " + bad.joined(separator: ", ") + "." }
+        if done.isEmpty { message = text } else { message = nil; savedMessage = text }
+        UINotificationFeedbackGenerator().notificationOccurred(done.isEmpty ? .error : .success)
     }
 
     @ViewBuilder private func voiceRow(_ v: Voice) -> some View {
@@ -235,11 +340,24 @@ struct CaptureView: View {
                 .swipeActions {
                     Button("Delete", role: .destructive) { voiceToDelete = v }
                     Button("Rename") { voiceToRename = v }.tint(.blue)
+                    Button("Edit") { editVoice(v) }.tint(.orange)
                 }
                 .contextMenu {
+                    Button { editVoice(v) } label: { Label("Edit recording", systemImage: "scissors") }
+                    Button {
+                        do { share = ShareItem(urls: [try voices.exportABVoice(v)]) } catch { message = error.localizedDescription }
+                    } label: { Label("Download .abvoice file", systemImage: "square.and.arrow.up") }
                     Button { voiceToRename = v } label: { Label("Rename", systemImage: "pencil") }
                     Button(role: .destructive) { voiceToDelete = v } label: { Label("Delete", systemImage: "trash") }
                 }
+    }
+
+    private func editVoice(_ v: Voice) {
+        player.stop()
+        do {
+            editing = EditRequest(samples: try voices.samples(of: v), title: "Edit \(v.displayName)",
+                                  doneTitle: "Save as new", purpose: .voice(v))
+        } catch { message = error.localizedDescription }
     }
 
     /// Saves a new voice. On success: an alert confirms it, a success haptic plays and the
@@ -314,6 +432,15 @@ struct CaptureView: View {
                 } label: {
                     Image(systemName: player.playingURL == url ? "stop.circle" : "play.circle")
                         .font(.title2)
+                }
+                .buttonStyle(.borderless)
+                Button {
+                    player.stop()
+                    if let x = try? ClipAudio.load(url) {
+                        editing = EditRequest(samples: x, title: "Edit this part", doneTitle: "Done", purpose: .part(i))
+                    }
+                } label: {
+                    Image(systemName: "scissors").font(.title3)
                 }
                 .buttonStyle(.borderless)
             }
@@ -743,6 +870,7 @@ struct NativeClipSheet: View {
     @State private var transcript = ""
     @State private var importing = false
     @State private var message: String?
+    @State private var editing: EditRequest?
 
     private static let celtic = ["ga", "br", "kw", "gv", "cy"]
 
@@ -783,7 +911,7 @@ struct NativeClipSheet: View {
                     Button {
                         importing = true
                     } label: {
-                        Label("Choose the audio file and save", systemImage: "folder")
+                        Label("Choose audio or video, edit, then save", systemImage: "folder")
                     }
                     .disabled(transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if let message { Text(message).font(.footnote) }
@@ -796,19 +924,251 @@ struct NativeClipSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .movie]) { result in
                 guard case .success(let url) = result else { return }
-                let ok = url.startAccessingSecurityScopedResource()
-                defer { if ok { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    let (saved, secs) = try voices.saveVoice(from: url, name: name, transcript: transcript,
-                                                             language: language, native: true)
-                    message = String(format: "Saved \"%@\" (%.0f s). On the Speak tab, pick OmniVoice, the language, and Accent: %@.", saved, secs, language == "en" ? "Clear speech" : "Native speaker")
-                    transcript = ""
+                    editing = EditRequest(samples: try ClipAudio.loadPicked(url), title: "Edit the speaker's clip",
+                                          doneTitle: "Save clip", purpose: .imported)
                 } catch {
                     message = error.localizedDescription
                 }
             }
+            .fullScreenCover(item: $editing) { req in
+                ClipEditorView(samples: req.samples, title: req.title, doneTitle: req.doneTitle) { out in
+                    saveClip(out)
+                }
+            }
+        }
+    }
+
+    private func saveClip(_ out: [Float]) {
+        do {
+            let (saved, secs) = try voices.saveVoice(samples: out, name: name, transcript: transcript,
+                                                     language: language, native: true)
+            message = String(format: "Saved \"%@\" (%.0f s). On the Speak tab, pick OmniVoice, the language, and Accent: %@.", saved, secs, language == "en" ? "Clear speech" : "Native speaker")
+            transcript = ""
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Checking the words after an edit
+
+struct WordsCheck: Identifiable {
+    let id = UUID()
+    let voice: Voice
+    let samples: [Float]
+}
+
+/// After editing a saved voice: the words must still match the recording exactly.
+struct WordsSheet: View {
+    @State var words: String
+    let onSave: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Exactly what the clip says", text: $words, axis: .vertical)
+                        .lineLimit(3...10)
+                } footer: {
+                    Text("If you cut or added words, change them here so they match the recording exactly. The edit is saved as a new voice; the original stays as it was.")
+                }
+            }
+            .navigationTitle("What the clip says now")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save voice") { onSave(words); dismiss() }
+                        .disabled(words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Edit tab
+
+/// Open any audio, video, saved voice or .abvoice file; edit, cut and stitch it;
+/// then save it as a voice, or share it as a WAV or an .abvoice file.
+struct EditView: View {
+    @EnvironmentObject var voices: VoiceStore
+    @EnvironmentObject var player: Player
+    @State private var samples: [Float]?
+    @State private var source = ""
+    @State private var editing: EditRequest?
+    @State private var share: ShareItem?
+    @State private var picking = false
+    private enum PickFor { case open, append, abvoice }
+    @State private var pickFor = PickFor.open
+    @State private var name = "Steven"
+    @State private var language = "en"
+    @State private var transcript = ""
+    @State private var native = false
+    @State private var message: String?
+    @State private var previewURL: URL?
+
+    private struct LangOption: Hashable { let code: String; let name: String }
+
+    /// English, the statement languages, then every OmniVoice language.
+    private var languages: [LangOption] {
+        var list = [LangOption(code: "en", name: "English")]
+        for l in Statement.languages where !list.contains(where: { $0.code == l.code }) { list.append(LangOption(code: l.code, name: l.menuTitle)) }
+        for l in Language.omnivoice where !list.contains(where: { $0.code == l.code }) { list.append(LangOption(code: l.code, name: l.name)) }
+        if !list.contains(where: { $0.code == language }) { list.insert(LangOption(code: language, name: LanguageLabel.of(language)), at: 1) }
+        return list
+    }
+
+    private var seconds: Double { Double(samples?.count ?? 0) / Double(ClipAudio.sampleRate) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button { open(.open) } label: { Label("Audio or video from Files", systemImage: "folder") }
+                    if !voices.voices.isEmpty {
+                        Menu {
+                            ForEach(voices.voices) { v in
+                                Button(v.displayName) { openVoice(v) }
+                            }
+                        } label: { Label("One of my saved voices", systemImage: "person.wave.2") }
+                    }
+                    Button { open(.abvoice) } label: { Label("An .abvoice file", systemImage: "doc") }
+                } header: {
+                    Text("Open")
+                } footer: {
+                    Text("Cut out coughs, clicks and background noise, keep just the part you want, and stitch clips together, before making a voice from it.")
+                }
+
+                if let samples {
+                    Section {
+                        ClipPreview(samples: samples)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                        Text(String(format: "%@ · %.1f s", source, seconds)).font(.footnote).foregroundStyle(.secondary)
+                        if seconds > VoiceStore.maxSeconds {
+                            Text("Longer than a voice can be. Edit it and keep 5–15 seconds of clear speech.")
+                                .font(.footnote).foregroundStyle(.orange)
+                        }
+                        Button {
+                            player.stop()
+                            editing = EditRequest(samples: samples, title: "Edit the clip", doneTitle: "Done", purpose: .workspace)
+                        } label: { Label("Edit, cut and stitch…", systemImage: "scissors") }
+                        .bold()
+                        Button {
+                            if let url = previewURL, player.playingURL == url { player.stop(); return }
+                            if let url = try? ClipAudio.tempWAV(samples, name: "preview") { previewURL = url; player.toggle(url) }
+                        } label: {
+                            let on = previewURL != nil && player.playingURL == previewURL
+                            Label(on ? "Stop" : "Play", systemImage: on ? "stop.circle" : "play.circle")
+                        }
+                        Button { open(.append) } label: { Label("Add another file at the end", systemImage: "text.append") }
+                        Button(role: .destructive) { player.stop(); self.samples = nil; message = nil } label: {
+                            Label("Start again", systemImage: "trash")
+                        }
+                    } header: { Text("Clip") }
+
+                    Section {
+                        TextField("Voice name", text: $name)
+                        Picker("Language", selection: $language) {
+                            ForEach(languages, id: \.code) { Text($0.name).tag($0.code) }
+                        }
+                        .pickerStyle(.navigationLink)
+                        TextField("Exactly what the clip says", text: $transcript, axis: .vertical)
+                            .lineLimit(2...6)
+                        Toggle("Speaker clip (for a native accent or clear speech)", isOn: $native)
+                        Button {
+                            saveVoice(samples)
+                        } label: { Label("Save as a new voice", systemImage: "square.and.arrow.down") }
+                        .bold()
+                        .disabled(transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button {
+                            do { share = ShareItem(urls: [try voices.makeABVoice(samples: samples, name: name, language: language, transcript: transcript, native: native)]) }
+                            catch { message = error.localizedDescription }
+                        } label: { Label("Download as .abvoice", systemImage: "square.and.arrow.up") }
+                        Button {
+                            do { share = ShareItem(urls: [try ClipAudio.tempWAV(samples, name: VoiceStore.cleanName(name))]) }
+                            catch { message = error.localizedDescription }
+                        } label: { Label("Download as WAV", systemImage: "waveform") }
+                    } header: {
+                        Text("Save")
+                    } footer: {
+                        Text("Saving as a voice trims the silence at each end, shortens long pauses and levels the volume. Existing voices are never replaced. An .abvoice file can be uploaded in Voice Cloner or Audiobook Studio on another device.")
+                    }
+                }
+
+                if let message {
+                    Section { Text(message) }
+                }
+            }
+            .navigationTitle("Edit")
+            .fileImporter(isPresented: $picking,
+                          allowedContentTypes: pickFor == .abvoice ? [.item] : [.audio, .movie]) { result in
+                guard case .success(let url) = result else { return }
+                picked(url)
+            }
+            .fullScreenCover(item: $editing) { req in
+                ClipEditorView(samples: req.samples, title: req.title, doneTitle: req.doneTitle) { out in
+                    samples = out
+                    source = source.hasSuffix("edited") ? source : source + " · edited"
+                }
+            }
+            .sheet(item: $share) { ShareSheet(items: $0.urls) }
+        }
+    }
+
+    private func open(_ what: PickFor) { player.stop(); pickFor = what; picking = true }
+
+    private func picked(_ url: URL) {
+        message = nil
+        do {
+            if pickFor == .abvoice || url.pathExtension.lowercased() == "abvoice" {
+                let (s, file) = try VoiceStore.readABVoice(url)
+                samples = s
+                source = url.lastPathComponent
+                name = file.name ?? name
+                language = file.language ?? language
+                transcript = file.transcript ?? ""
+                native = file.native ?? false
+                return
+            }
+            let x = try ClipAudio.loadPicked(url)
+            if pickFor == .append, let s = samples {
+                samples = ClipDSP.join(s[...], x[...], sampleRate: ClipAudio.sampleRate)
+                source += " + " + url.lastPathComponent
+            } else {
+                samples = x
+                source = url.lastPathComponent
+                editing = EditRequest(samples: x, title: "Edit the clip", doneTitle: "Done", purpose: .workspace)
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func openVoice(_ v: Voice) {
+        player.stop()
+        do {
+            samples = try voices.samples(of: v)
+            source = v.displayName
+            name = v.name
+            language = v.language
+            transcript = v.transcript ?? ""
+            native = v.isNative
+            message = nil
+        } catch { message = error.localizedDescription }
+    }
+
+    private func saveVoice(_ s: [Float]) {
+        do {
+            let (n, secs) = try voices.saveVoice(samples: s, name: name, transcript: transcript, language: language, native: native)
+            message = String(format: "Saved as \"%@\" (%.0f seconds). You'll find it on the My Voice and Speak tabs.", n, secs)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch {
+            message = error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
     }
 }
