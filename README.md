@@ -18,6 +18,8 @@ Read a short statement, then type anything and hear it in your own voice, in Eng
 
 **Convert tab (Audio → .abvoice):** open any audio or video file (or an .abvoice to edit), trim it with Start/End, tidy it up, type the exact words, pick name, language and whether it's your voice or a native speaker, then **Save as a voice** (straight into My Voice) and/or **Save .abvoice file** (Files › Voice Cloner › Voice files; opens in Audiobook Studio too). My Voice also has **Import .abvoice files…**, and swipe left on a voice to **Save file**.
 
+**Automatic transcription:** the Convert tab, *Use a recording from Files* (when it isn't the statement) and speaker clips have **Transcribe automatically**: on-device Omnilingual ASR (Meta, 1,600+ languages incl. Welsh, Irish, Breton, Cornish, Manx; ~300 MB once). Correct the text by hand afterwards. Windows uses Whisper (no Irish, Cornish, Manx or Frisian).
+
 **Files are never overwritten.** Names look like `Steven (Cymraeg)`. Rename by swiping left (the language in brackets stays fixed), and deleting asks first.
 
 **Statements:** on My Voice, pick a language from the menu: English, Cymraeg (Welsh), Gaeilge (Irish), Brezhoneg (Breton), Kernewek (Cornish) or Gaelg (Manx). (more Romance and Germanic languages are in the menu too, grouped by family and branch, e.g. Celtic › Brythonic). Then choose the statement in full, or **<language> + English**: an English sentence followed by five words with that language's own sounds, each recorded separately with IPA and tips, then joined. All the wording is in `VoiceCloner/statements.json`, shared with the Windows app.

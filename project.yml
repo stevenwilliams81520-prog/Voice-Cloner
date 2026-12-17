@@ -47,4 +47,6 @@ targets:
       - package: SpeechSwift
         product: OmniVoiceTTS
       - package: SpeechSwift
+        product: OmnilingualASR
+      - package: SpeechSwift
         product: AudioCommon

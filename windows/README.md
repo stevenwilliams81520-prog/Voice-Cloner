@@ -24,6 +24,9 @@ On tab 1, open **Languages you don't speak** and upload 5-15 s of a native speak
 ## Clear speech
 If you have a lisp, add a clip of a clear English speaker (language: English) under *Clear speech & languages you don't speak*. On Speak choose OmniVoice, English and **Pronunciation: Native speaker / clear speech**.
 
+## Automatic transcription
+Next to the words boxes there's a **Transcribe** button (Whisper large-v3-turbo, downloads ~1.6 GB the first time). Check and correct the text afterwards. Whisper doesn't support Irish, Cornish, Manx or Frisian, so type those by hand. Run `install.bat` again to add it.
+
 ## Files
 Nothing is overwritten: names look like `Steven (Cymraeg)`, with a number added if the name is taken. Rename on the Speak tab; the language in brackets stays fixed.
 

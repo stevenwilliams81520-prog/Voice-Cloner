@@ -382,6 +382,39 @@ def delete_native(stem):
 
 _vc = None
 
+# ---------------------------------------------------------------- automatic transcription
+# Whisper (faster-whisper) on this PC. It doesn't know Irish, Cornish, Manx or Frisian:
+# for those, type the words by hand.
+WHISPER_LANGS = {"en", "de", "nl", "sv", "no", "nn", "da", "is", "fo", "cy", "br", "fr", "es", "pt", "it",
+                 "ro", "ca", "gl", "oc", "lb", "af", "yi", "pl", "cs", "sk", "sl", "hr", "sr", "bs", "mk",
+                 "bg", "ru", "uk", "be", "lt", "lv", "et", "fi", "hu", "el", "sq", "hy", "eu", "mt", "ka",
+                 "tr", "az", "kk", "tt", "ba", "ja", "zh", "ko", "ar", "he", "hi", "ur", "fa"}
+_whisper = None
+
+
+def transcribe_file(path, language):
+    """Fill in 'exactly what's said' automatically. Returns tidied text."""
+    global _whisper
+    if not path:
+        raise gr.Error("Choose or record the clip first.")
+    lang = (language or "en")
+    lang = lang[3:] if lang.startswith("en-") else lang       # "+ English" statements: mixed, let Whisper detect
+    if lang not in WHISPER_LANGS and not (language or "").startswith("en-"):
+        raise gr.Error(f"Automatic transcription on Windows doesn't support {lang_label(lang)}. "
+                       "Please type the words (the iPhone app can transcribe it).")
+    if _whisper is None:
+        gr.Info("Getting the transcriber ready (first time downloads about 1.6 GB)…")
+        from faster_whisper import WhisperModel
+        _whisper = WhisperModel("large-v3-turbo", device="cuda" if DEVICE == "cuda" else "cpu",
+                                compute_type="float16" if DEVICE == "cuda" else "int8")
+    y, _ = librosa.load(path, sr=16000, mono=True)
+    segments, _info = _whisper.transcribe(y, language=None if (language or "").startswith("en-") else lang,
+                                          beam_size=5, vad_filter=True)
+    text = " ".join(seg.text.strip() for seg in segments).strip()
+    if not text:
+        raise gr.Error("No speech was found in the clip.")
+    return text
+
 
 def get_vc():
     global _vc
@@ -550,7 +583,9 @@ with gr.Blocks(title="Voice Cloner") as demo:
             join_btn = gr.Button("Join the parts and save voice", variant="primary")
         rec = gr.Audio(sources=["microphone", "upload"], type="filepath", label="Record or upload (wav/mp3/m4a)")
         is_stmt = gr.Checkbox(value=True, label="The recording is me reading the statement above")
-        typed = gr.Textbox(label="Otherwise, type exactly what the recording says", lines=2, visible=False)
+        with gr.Row(visible=False) as typed_row:
+            typed = gr.Textbox(label="Otherwise, exactly what the recording says (transcribe, then correct it)", lines=2, scale=4)
+            typed_btn = gr.Button("Transcribe", scale=0)
         vname = gr.Textbox(label="Voice name", value="Steven")
         save_btn = gr.Button("Save voice", variant="primary")
         save_msg = gr.Markdown()
@@ -566,7 +601,9 @@ with gr.Blocks(title="Voice Cloner") as demo:
             with gr.Row():
                 n_lang = gr.Dropdown(NATIVE_LANGS, value="en", label="Language")
                 n_name = gr.Textbox(value="Clear speaker", label="Name")
-            n_text = gr.Textbox(label="Exactly what they say", lines=2)
+            with gr.Row():
+                n_text = gr.Textbox(label="Exactly what they say (transcribe, then correct it)", lines=2, scale=4)
+                n_tr = gr.Button("Transcribe", scale=0)
             n_save = gr.Button("Save speaker clip", variant="primary")
             with gr.Row():
                 n_list = gr.Dropdown(choices=list_voices(native=True), label="Saved speaker clips", scale=4)
@@ -621,7 +658,9 @@ with gr.Blocks(title="Voice Cloner") as demo:
     stmt_outputs = [stmt, stmt_text, sounds_help, stmt_mode, parts_box, rec, is_stmt, save_btn, parts_md] + part_audios
     stmt_lang.change(on_statement, [stmt_lang, stmt_mode], stmt_outputs)
     stmt_mode.change(on_statement, [stmt_lang, stmt_mode], stmt_outputs)
-    is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed)
+    is_stmt.change(lambda v: gr.update(visible=not v), is_stmt, typed_row)
+    typed_btn.click(transcribe_file, [rec, stmt], typed)
+    n_tr.click(transcribe_file, [n_audio, n_lang], n_text)
     save_btn.click(save_and_clear, [rec, vname, stmt, is_stmt, typed], [save_msg, voice_dd, rec])
     for a in part_audios:
         a.change(parts_status, [stmt] + part_audios, parts_md)

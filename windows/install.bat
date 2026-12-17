@@ -29,7 +29,7 @@ echo [1/2] Chatterbox and the app...
 if not exist venv py -3.11 -m venv venv
 call venv\Scripts\activate.bat
 python -m pip install --upgrade pip wheel -q
-pip install chatterbox-tts soundfile
+pip install chatterbox-tts soundfile faster-whisper
 if errorlevel 1 goto failed
 
 if "%GPU%"=="1" (

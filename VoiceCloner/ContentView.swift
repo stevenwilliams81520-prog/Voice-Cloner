@@ -34,6 +34,8 @@ struct CaptureView: View {
     @State private var name = "Steven"
     @State private var importedIsStatement = true
     @State private var importedTranscript = ""
+    /// A recording picked from Files that isn't the statement (waiting for its words).
+    @State private var importedClip: URL?
     @State private var voiceToRename: Voice?
     @State private var voiceToDelete: Voice?
     @State private var addingNative = false
@@ -140,17 +142,30 @@ struct CaptureView: View {
 
                 Section {
                     Toggle("The recording is the statement above", isOn: $importedIsStatement)
-                    if !importedIsStatement {
-                        TextField("Type exactly what the recording says", text: $importedTranscript, axis: .vertical)
-                            .lineLimit(2...5)
-                    }
                     Button {
                         importing = true
                     } label: {
-                        Label("Use a recording from Files", systemImage: "folder")
+                        Label(importedClip == nil ? "Use a recording from Files" : "Choose a different recording",
+                              systemImage: "folder")
+                    }
+                    if let clip = importedClip, !importedIsStatement {
+                        Text(clip.lastPathComponent.replacingOccurrences(of: "picked-", with: ""))
+                            .font(.footnote).foregroundStyle(.secondary)
+                        TextField("Exactly what the recording says", text: $importedTranscript, axis: .vertical)
+                            .lineLimit(2...6)
+                        TranscribeButton(audio: { try await AudioImport.load(clip) }, text: $importedTranscript)
+                        Button {
+                            if save(clip, transcript: importedTranscript) { importedClip = nil; importedTranscript = "" }
+                        } label: {
+                            Label("Save this voice", systemImage: "square.and.arrow.down")
+                        }
+                        .bold()
+                        .disabled(importedTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 } footer: {
-                    Text("For example, one made with the Windows version. It should be 5–15 seconds of you speaking in the language picked above.")
+                    Text(importedIsStatement
+                         ? "For example, one made with the Windows version: 5–15 seconds of you reading the statement above."
+                         : "Any 5–15 second recording or video of you. Transcribe it automatically, correct any mistakes, then save.")
                 }
 
                 if let message {
@@ -237,11 +252,26 @@ struct CaptureView: View {
             } message: {
                 Text("Turn it on in Settings > Privacy & Security > Microphone > Voice Cloner.")
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
-                guard case .success(let url) = result else { return }
-                let ok = url.startAccessingSecurityScopedResource()
-                defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                save(url, transcript: importedIsStatement ? statement.text : importedTranscript)
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .movie]) { result in
+                guard case .success(let picked) = result else { return }
+                Task {
+                    do {
+                        // Video or any audio format → a WAV the voice store can read.
+                        let copy = try AudioImport.copyPicked(picked)
+                        let samples = try await AudioImport.load(copy)
+                        let wav = FileManager.default.temporaryDirectory.appendingPathComponent("picked-" + picked.deletingPathExtension().lastPathComponent + ".wav")
+                        try? FileManager.default.removeItem(at: wav)
+                        try WAVWriter.write(samples: samples, sampleRate: VoiceStore.sampleRate, to: wav)
+                        if importedIsStatement {
+                            save(wav, transcript: statement.text)
+                        } else {
+                            importedClip = wav
+                            importedTranscript = ""
+                        }
+                    } catch {
+                        message = error.localizedDescription
+                    }
+                }
             }
         }
     }
@@ -806,6 +836,8 @@ struct NativeClipSheet: View {
     @State private var transcript = ""
     @State private var importing = false
     @State private var message: String?
+    /// The picked clip, converted to WAV, waiting for its words.
+    @State private var clip: URL?
 
     private static let celtic = ["ga", "br", "kw", "gv", "cy"]
 
@@ -832,9 +864,21 @@ struct NativeClipSheet: View {
                     }
                 }
                 Section {
+                    Button {
+                        importing = true
+                    } label: {
+                        Label(clip == nil ? "Choose the audio or video file…" : "Choose a different file…", systemImage: "folder")
+                    }
+                    if let clip {
+                        Text(clip.lastPathComponent.replacingOccurrences(of: "picked-", with: ""))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     TextField("Name", text: $name)
                     TextField("Exactly what they say in the clip", text: $transcript, axis: .vertical)
                         .lineLimit(3...8)
+                    if let clip {
+                        TranscribeButton(audio: { try await AudioImport.load(clip) }, text: $transcript)
+                    }
                 } header: {
                     Text("About the clip")
                 } footer: {
@@ -844,11 +888,12 @@ struct NativeClipSheet: View {
                 }
                 Section {
                     Button {
-                        importing = true
+                        saveClip()
                     } label: {
-                        Label("Choose the audio file and save", systemImage: "folder")
+                        Label("Save speaker clip", systemImage: "square.and.arrow.down")
                     }
-                    .disabled(transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .bold()
+                    .disabled(clip == nil || transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if let message { Text(message).font(.footnote) }
                 } footer: {
                     Text("Where to find clips: a friend, family member or tutor (with their permission), or free public-domain recordings: Mozilla Common Voice (commonvoice.mozilla.org) and, for English, LibriVox audiobooks (librivox.org), which come with their text.")
@@ -859,19 +904,37 @@ struct NativeClipSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
-                guard case .success(let url) = result else { return }
-                let ok = url.startAccessingSecurityScopedResource()
-                defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let (saved, secs) = try voices.saveVoice(from: url, name: name, transcript: transcript,
-                                                             language: language, native: true)
-                    message = String(format: "Saved \"%@\" (%.0f s). On the Speak tab, pick OmniVoice, the language, and Accent: %@.", saved, secs, language == "en" ? "Clear speech" : "Native speaker")
-                    transcript = ""
-                } catch {
-                    message = error.localizedDescription
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .movie]) { result in
+                guard case .success(let picked) = result else { return }
+                Task {
+                    do {
+                        let copy = try AudioImport.copyPicked(picked)
+                        let samples = try await AudioImport.load(copy)
+                        let wav = FileManager.default.temporaryDirectory.appendingPathComponent("picked-" + picked.deletingPathExtension().lastPathComponent + ".wav")
+                        try? FileManager.default.removeItem(at: wav)
+                        try WAVWriter.write(samples: samples, sampleRate: VoiceStore.sampleRate, to: wav)
+                        clip = wav
+                        message = nil
+                    } catch {
+                        message = error.localizedDescription
+                    }
                 }
             }
+        }
+    }
+
+    private func saveClip() {
+        guard let clip else { return }
+        do {
+            let (saved, secs) = try voices.saveVoice(from: clip, name: name, transcript: transcript,
+                                                     language: language, native: true)
+            message = String(format: "✓ Saved \"%@\" (%.0f s). On the Speak tab, pick OmniVoice, the language, and Accent: %@.", saved, secs, language == "en" ? "Clear speech" : "Native speaker")
+            transcript = ""
+            self.clip = nil
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch {
+            message = error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
     }
 }

@@ -150,12 +150,13 @@ struct ConverterView: View {
             TextField("Exactly what's said, word for word", text: $transcript, axis: .vertical)
                 .lineLimit(3...8)
                 .focused($typing)
+            TranscribeButton(audio: { output() }, text: $transcript)
         } header: {
             Text("3 · About the voice")
         } footer: {
             Text(native
                  ? "A native speaker for a language you don't speak, used with Accent: Native speaker on the Speak tab."
-                 : "Type the words exactly as spoken in the part you've kept. The voice models need them.")
+                 : "The exact words spoken in the part you've kept: transcribe them automatically, then correct any mistakes. The voice models need them.")
         }
     }
 
