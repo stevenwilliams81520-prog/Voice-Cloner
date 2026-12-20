@@ -22,6 +22,13 @@ final class Transcriber: ObservableObject {
 
     private var box: ASRBox?
 
+    /// Frees the transcriber (about 300 MB) when the app goes to the background.
+    func unload() {
+        guard state == .idle, let box else { return }
+        box.model.unload()
+        self.box = nil
+    }
+
     /// Transcribes 24 kHz mono audio (up to 40 s). Returns tidied text.
     func transcribe(_ samples24k: [Float]) async throws -> String {
         guard !samples24k.isEmpty else { return "" }

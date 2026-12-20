@@ -2,6 +2,7 @@ import Foundation
 import AudioCommon
 import ChatterboxTTS
 import OmniVoiceTTS
+import MLX
 
 /// The two on-device voice cloning models the app can use.
 enum EngineKind: String, CaseIterable, Identifiable {
@@ -97,6 +98,22 @@ final class CloneEngine: ObservableObject {
         }
     }
 
+    /// Frees the loaded model and MLX's GPU buffer cache (2–3.5 GB), so other apps don't slow
+    /// down while Voice Cloner sits in the background. The next Generate reloads it from the
+    /// phone's storage (no download).
+    func unload() {
+        guard !isBusy else { return }
+        box = nil
+        loadedKind = nil
+        state = .notLoaded
+        MLX.Memory.clearCache()
+    }
+
+    /// Caps MLX's reusable-buffer cache so it can't grow without limit between runs.
+    static func limitCache() {
+        MLX.Memory.cacheLimit = 256 * 1024 * 1024
+    }
+
     func isReady(_ kind: EngineKind) -> Bool {
         loadedKind == kind && box != nil
     }
@@ -178,6 +195,7 @@ final class CloneEngine: ObservableObject {
             audio += piece
         }
         try WAVWriter.write(samples: audio, sampleRate: 24000, to: outputURL)
+        MLX.Memory.clearCache()
         state = .ready
         return Double(audio.count) / 24000
     }
@@ -213,6 +231,7 @@ final class CloneEngine: ObservableObject {
             audio += converted
         }
         try WAVWriter.write(samples: audio, sampleRate: 24000, to: outputURL)
+        MLX.Memory.clearCache()
         state = .ready
         return Double(audio.count) / 24000
     }

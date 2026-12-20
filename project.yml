@@ -9,6 +9,10 @@ packages:
     url: https://github.com/soniqo/speech-swift
     # Pinned to a known commit so builds don't break when the library changes.
     revision: e2fbb6d3de66ab5cb60440608ce1567e12778e87
+  MLXSwift:
+    # Same MLX the voice library uses; the app needs it directly only to free GPU memory.
+    url: https://github.com/ml-explore/mlx-swift
+    from: "0.30.0"
 
 targets:
   VoiceCloner:
@@ -50,3 +54,5 @@ targets:
         product: OmnilingualASR
       - package: SpeechSwift
         product: AudioCommon
+      - package: MLXSwift
+        product: MLX
