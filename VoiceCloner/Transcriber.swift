@@ -15,7 +15,9 @@ final class Transcriber: ObservableObject {
         case transcribing
     }
 
-    @Published private(set) var state: State = .idle
+    @Published private(set) var state: State = .idle {
+        didSet { ScreenAwake.set("transcriber", state != .idle) }
+    }
     var isBusy: Bool { state != .idle }
 
     private var box: ASRBox?

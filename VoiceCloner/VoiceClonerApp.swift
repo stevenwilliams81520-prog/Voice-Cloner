@@ -11,5 +11,6 @@ struct VoiceClonerApp: App {
                 .environmentObject(voices)
                 .environmentObject(engine)
         }
+        }
     }
 }

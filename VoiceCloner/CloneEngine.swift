@@ -79,7 +79,9 @@ final class CloneEngine: ObservableObject {
         case failed(String)
     }
 
-    @Published var state: State = .notLoaded
+    @Published var state: State = .notLoaded {
+        didSet { ScreenAwake.set("engine", isBusy) }
+    }
     @Published private(set) var loadedKind: EngineKind?
 
     /// iPhones with 8 GB+ of memory (15 Pro, 16, 17 series) are needed for these models.

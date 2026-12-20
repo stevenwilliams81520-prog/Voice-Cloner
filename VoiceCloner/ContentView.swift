@@ -584,7 +584,7 @@ struct SpeakView: View {
                     .disabled(engine.isBusy || voice == nil || (nativeMode && nativeClip == nil)
                               || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } footer: {
-                    Text("Everything runs on this iPhone. Keep the app open while it works.")
+                    Text("Everything runs on this iPhone. Keep Voice Cloner open on screen until it finishes: the screen stays on by itself while it works. Switching to another app or locking the phone stops it.")
                 }
 
                 if let info, result == nil {
