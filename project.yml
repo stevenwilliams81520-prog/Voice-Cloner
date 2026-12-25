@@ -45,6 +45,11 @@ targets:
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       CODE_SIGN_STYLE: Manual
       OTHER_LDFLAGS: ["-Wl,-undefined,dynamic_lookup"]
+      # LAME MP3 encoder (VoiceCloner/LAME), used by the Batch tab to write <id>.mp3
+      SWIFT_OBJC_BRIDGING_HEADER: VoiceCloner/LAME/VoiceCloner-Bridging-Header.h
+      HEADER_SEARCH_PATHS: ["$(SRCROOT)/VoiceCloner/LAME", "$(SRCROOT)/VoiceCloner/LAME/include", "$(SRCROOT)/VoiceCloner/LAME/libmp3lame"]
+      GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "HAVE_CONFIG_H=1"]
+      GCC_WARN_INHIBIT_ALL_WARNINGS: YES
     dependencies:
       - package: SpeechSwift
         product: ChatterboxTTS

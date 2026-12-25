@@ -200,6 +200,32 @@ final class CloneEngine: ObservableObject {
         return Double(audio.count) / 24000
     }
 
+    /// Batch mode: speaks one short text with OmniVoice in `voice` and returns the 24 kHz samples
+    /// (nothing is written). Doesn't clear MLX's cache each time; the batch does that now and then.
+    func speakSamples(text: String, voice: Voice, settings: Settings) async throws -> [Float] {
+        if !isReady(.omnivoice) { await load(.omnivoice) }
+        guard isReady(.omnivoice), let box, box.omnivoice != nil else { throw CloneError.notReady }
+        if voice.tooLong { throw CloneError.voiceTooLong }
+        guard let refText = voice.transcript else { throw CloneError.noTranscript }
+        let chunks = Self.splitIntoChunks(text)
+        guard !chunks.isEmpty else { throw CloneError.noText }
+        let refURL = voice.url
+        let gap = [Float](repeating: 0, count: 24000 * 18 / 100)
+        var audio: [Float] = []
+        state = .generating(part: 1, of: 1)
+        defer { state = .ready }
+        for chunk in chunks {
+            let piece = try await Task.detached(priority: .userInitiated) { () throws -> [Float] in
+                guard let m = box.omnivoice else { throw CloneError.notReady }
+                return try m.generate(text: chunk, referenceAudio: refURL, referenceText: refText,
+                                      language: settings.language, numSteps: settings.qualitySteps)
+            }.value
+            if !audio.isEmpty { audio += gap }
+            audio += piece
+        }
+        return audio
+    }
+
     /// Native-accent mode, for languages you don't speak:
     ///  1. OmniVoice speaks the text cloning a NATIVE speaker's clip (correct pronunciation).
     ///  2. Chatterbox's voice converter (its S3Gen half) swaps that voice for yours.

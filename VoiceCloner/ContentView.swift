@@ -15,6 +15,8 @@ struct ContentView: View {
                 .tabItem { Label("Clips", systemImage: "music.note.list") }
             ConverterView()
                 .tabItem { Label("Convert", systemImage: "arrow.triangle.2.circlepath") }
+            BatchView()
+                .tabItem { Label("Batch", systemImage: "list.number") }
         }
         .environmentObject(player)
     }
