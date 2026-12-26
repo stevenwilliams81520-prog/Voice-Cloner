@@ -105,6 +105,8 @@ final class BatchRunner: ObservableObject {
 
     @Published private(set) var isRunning = false
     @Published private(set) var stopRequested = false
+    /// Paused between clips: the voice model stays loaded, so Resume carries straight on.
+    @Published private(set) var isPaused = false
     @Published private(set) var total = 0          // rows in this run (all, or the first N)
     @Published private(set) var existing = 0       // already made before this run started
     @Published private(set) var made = 0           // made in this run
@@ -143,7 +145,9 @@ final class BatchRunner: ObservableObject {
         rows.reduce(0) { $0 + (exists(folder, $1.id) ? 1 : 0) }
     }
 
-    func stop() { if isRunning { stopRequested = true } }
+    func stop() { if isRunning { stopRequested = true; isPaused = false } }
+    func pause() { if isRunning && !stopRequested { isPaused = true } }
+    func resume() { isPaused = false }
 
     func run(list: BatchList, limit: Int?, folder: URL, voice: Voice, settings: CloneEngine.Settings,
              engine: CloneEngine, access: URL?) async {
@@ -159,16 +163,23 @@ final class BatchRunner: ObservableObject {
         existing = Self.countExisting(rows, in: folder)
         made = 0; failed = []; genSeconds = 0; secondsPerClip = nil; recent = []
         started = Date(); lastMessage = nil
-        isRunning = true; stopRequested = false
+        isRunning = true; stopRequested = false; isPaused = false
         ScreenAwake.set("batch", true)
         defer {
-            isRunning = false; stopRequested = false; current = nil
+            isRunning = false; stopRequested = false; isPaused = false; current = nil
             ScreenAwake.set("batch", false)
             MLX.Memory.clearCache()
         }
 
         var log = "id,result,seconds\n"
         for row in rows {
+            if isPaused {
+                // let the Mac / iPhone sleep while paused; nothing is lost
+                current = nil
+                ScreenAwake.set("batch", false)
+                while isPaused && !stopRequested { try? await Task.sleep(nanoseconds: 300_000_000) }
+                ScreenAwake.set("batch", true)
+            }
             if stopRequested { break }
             if Self.exists(folder, row.id) { continue }
             current = row

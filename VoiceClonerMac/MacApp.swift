@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AVFoundation
 import UniformTypeIdentifiers
 
 /// Voice Cloner for Mac: a proper Mac window for long jobs (Batch) and the voices they use.
@@ -100,6 +101,8 @@ struct MacBatchView: View {
     @State private var list: BatchList?
     @State private var existingCount = 0
     @State private var error: String?
+    @StateObject private var queue = ClipQueue()
+    @State private var startID = ""
 
     private static let testRows = 50
     private var voice: Voice? { voices.myVoices.first { $0.id == voiceID } ?? voices.myVoices.first }
@@ -124,6 +127,8 @@ struct MacBatchView: View {
             }
         }
         .onChange(of: runner.isRunning) { _, running in if !running { refreshCount() } }
+        .onChange(of: runner.made) { _, _ in refreshCount() }
+        .onDisappear { queue.stop() }
     }
 
     // left: what to make
@@ -192,9 +197,15 @@ struct MacBatchView: View {
                     .disabled(runner.isRunning)
                 HStack {
                     if runner.isRunning {
-                        Button(role: .destructive) { runner.stop() } label: {
-                            Label(runner.stopRequested ? "Stopping after this clip…" : "Stop", systemImage: "stop.fill")
+                        Button { runner.isPaused ? runner.resume() : runner.pause() } label: {
+                            Label(pauseTitle, systemImage: runner.isPaused ? "play.fill" : "pause.fill")
                                 .frame(maxWidth: .infinity)
+                        }
+                        .controlSize(.large)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(runner.stopRequested)
+                        Button(role: .destructive) { runner.stop() } label: {
+                            Label(runner.stopRequested ? "Stopping…" : "Stop", systemImage: "stop.fill")
                         }
                         .controlSize(.large)
                         .disabled(runner.stopRequested)
@@ -210,7 +221,7 @@ struct MacBatchView: View {
                     }
                 }
             } header: { Text("Run") } footer: {
-                Text("The Mac won't go to sleep while it runs. The first run downloads OmniVoice (about 2 GB) if it isn't on this Mac yet.")
+                Text("Pause waits for the clip it's on, keeps the voice model loaded, and Resume carries straight on. Stop ends the run; Carry on later skips everything already made, even after quitting. The Mac won't sleep while it runs (paused, it can), but closing the lid still sleeps it: the run then continues when you open it. Keep it plugged in for long lists. The first run downloads OmniVoice (about 2 GB).")
             }
 
             if let error {
@@ -223,9 +234,11 @@ struct MacBatchView: View {
     // right: how it's going
     private var progressPane: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if list != nil { playAllBar }
             if runner.total == 0 && !runner.isRunning {
                 ContentUnavailableView("Nothing running", systemImage: "waveform",
-                                       description: Text("Choose a CSV and your voice, then press Start."))
+                                       description: Text(existingCount > 0 ? "Press Play all to listen to the clips made so far, or Carry on to make the rest."
+                                                                           : "Choose a CSV and your voice, then press Start."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack(alignment: .firstTextBaseline) {
@@ -273,7 +286,7 @@ struct MacBatchView: View {
                     TableColumn("") { r in
                         if r.ok, let list {
                             let url = BatchRunner.mp3URL(outFolder(list), r.id)
-                            Button { player.toggle(url) } label: {
+                            Button { queue.stop(); player.toggle(url) } label: {
                                 Image(systemName: player.playingURL == url ? "stop.fill" : "play.fill")
                             }
                             .buttonStyle(.borderless)
@@ -284,6 +297,55 @@ struct MacBatchView: View {
             }
         }
         .padding(20)
+    }
+
+    private var pauseTitle: String {
+        if runner.isPaused { return runner.current == nil ? "Resume" : "Pausing after this clip…" }
+        return "Pause"
+    }
+
+    /// Finished clips of the chosen list, in the CSV's order.
+    private func finishedClips() -> [ClipQueue.Item] {
+        guard let list else { return [] }
+        let folder = outFolder(list)
+        return list.rows.compactMap { r in
+            BatchRunner.exists(folder, r.id) ? ClipQueue.Item(id: r.id, text: r.text, url: BatchRunner.mp3URL(folder, r.id)) : nil
+        }
+    }
+
+    // Play all: every finished clip, one after another
+    private var playAllBar: some View {
+        HStack(spacing: 10) {
+            if queue.isPlaying {
+                Button { queue.previous() } label: { Image(systemName: "backward.fill") }.help("Previous clip")
+                Button { queue.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                Button { queue.next() } label: { Image(systemName: "forward.fill") }.help("Next clip")
+                if let c = queue.current {
+                    Text("Playing \(queue.index + 1) of \(queue.items.count):  \(c.id)  “\(c.text)”")
+                        .lineLimit(1).monospacedDigit()
+                }
+            } else {
+                Button {
+                    player.stop()
+                    queue.play(finishedClips(), from: startID)
+                } label: { Label("Play all", systemImage: "play.fill") }
+                .disabled(list == nil || existingCount == 0)
+                Text("from id").foregroundStyle(.secondary)
+                TextField("first", text: $startID).frame(width: 90).textFieldStyle(.roundedBorder)
+                Text(existingCount == 0 ? "No finished clips yet" : "\(existingCount) finished clips, in list order")
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Picker("Gap", selection: $queue.gap) {
+                Text("No gap").tag(0.0)
+                Text("0.5 s gap").tag(0.5)
+                Text("1 s gap").tag(1.0)
+            }
+            .labelsHidden()
+            .frame(width: 110)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
@@ -489,6 +551,73 @@ struct MacRecordSheet: View {
             dismiss()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Play all
+
+/// Plays a list of clips one after another, with an optional gap between them.
+@MainActor
+final class ClipQueue: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    struct Item: Identifiable { let id: String; let text: String; let url: URL }
+
+    @Published private(set) var items: [Item] = []
+    @Published private(set) var index = 0
+    @Published private(set) var isPlaying = false
+    @Published var gap: Double = 0.5
+    private var player: AVAudioPlayer?
+    private var pending: Task<Void, Never>?
+
+    var current: Item? { isPlaying && items.indices.contains(index) ? items[index] : nil }
+
+    /// Starts at the clip whose id is `from` (or the first one after it); empty = the start.
+    func play(_ list: [Item], from: String = "") {
+        stop()
+        guard !list.isEmpty else { return }
+        items = list
+        let start = from.trimmingCharacters(in: .whitespaces)
+        index = start.isEmpty ? 0 : (list.firstIndex { $0.id >= start } ?? 0)
+        isPlaying = true
+        playCurrent()
+    }
+
+    func next() { guard isPlaying else { return }; advance(by: 1) }
+    func previous() { guard isPlaying else { return }; advance(by: -1) }
+
+    func stop() {
+        pending?.cancel(); pending = nil
+        player?.stop(); player = nil
+        isPlaying = false
+    }
+
+    private func advance(by n: Int) {
+        pending?.cancel(); pending = nil
+        player?.stop()
+        index = max(0, index + n)
+        if index >= items.count { stop() } else { playCurrent() }
+    }
+
+    private func playCurrent() {
+        guard isPlaying, items.indices.contains(index) else { stop(); return }
+        do {
+            let p = try AVAudioPlayer(contentsOf: items[index].url)
+            p.delegate = self
+            p.play()
+            player = p
+        } catch {
+            advance(by: 1)      // skip a clip that can't be read
+        }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            guard self.isPlaying, p === self.player else { return }
+            let wait = self.gap
+            self.pending = Task { @MainActor in
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                if !Task.isCancelled { self.advance(by: 1) }
+            }
         }
     }
 }

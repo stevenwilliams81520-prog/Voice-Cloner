@@ -85,6 +85,10 @@ struct BatchView: View {
                     Toggle("Test: only the first \(Self.testRows) rows", isOn: $testFirst)
                         .disabled(runner.isRunning)
                     if runner.isRunning {
+                        Button { runner.isPaused ? runner.resume() : runner.pause() } label: {
+                            Label(runner.isPaused ? "Resume" : "Pause (after this clip)", systemImage: runner.isPaused ? "play.fill" : "pause.fill")
+                        }
+                        .disabled(runner.stopRequested)
                         Button(role: .destructive) { runner.stop() } label: {
                             Label(runner.stopRequested ? "Stopping after this clip…" : "Stop", systemImage: "stop.fill")
                         }

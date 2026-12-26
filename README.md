@@ -10,6 +10,8 @@ For lists such as the Berfau vocal dictionary. Choose a CSV with the columns `id
 - Clips that already exist are skipped, so you can Stop and Carry on later; a clip is written under a temporary name first, so one cut off half-way never counts.
 - Progress shows done / total, seconds per clip and the time left. Each run leaves `_batch_log_<time>.csv` in the folder.
 - "Test: only the first 50 rows" is on by default; turn it off for the whole list.
+- Pause waits for the current clip and keeps the model loaded; Resume carries straight on. Stop ends the run (Carry on later skips what's made).
+- Mac app: Play all plays every finished clip in list order (from a chosen id, with an optional gap), with Previous / Next / Stop.
 - Each clip has the silence trimmed from its ends (60 ms kept) and is levelled to about -1 dB.
 - MP3s are made with LAME 3.100 (`VoiceCloner/LAME`, LGPL, see `COPYING.LAME.txt`); `vc_mp3.c` is the small wrapper Swift calls.
 
