@@ -488,6 +488,12 @@ struct PlayAllBar: View {
 /// Listen through a list's clips, tick the wrong ones, and re-record them by hand.
 struct MacReviewView: View {
     @EnvironmentObject var player: Player
+    @EnvironmentObject var voices: VoiceStore
+    @EnvironmentObject var engine: CloneEngine
+    @ObservedObject private var runner = BatchRunner.shared
+    @AppStorage("batchVoice") private var voiceID = ""
+    @AppStorage("batchLanguage") private var language = "cy"
+    @AppStorage("batchSteps") private var steps = 16
     @AppStorage("macBatchFolder") private var folderPath = ""
     @AppStorage("macBatchCSV") private var csvPath = ""
     @StateObject private var queue = ClipQueue()
@@ -499,7 +505,7 @@ struct MacReviewView: View {
     @State private var error: String?
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All finished", retried = "Retried (static)", wrong = "Marked wrong", rerecorded = "Re-recorded"
+        case all = "All finished", retried = "Retried (static)", wrong = "Marked wrong", triedAgain = "Tried again", rerecorded = "Re-recorded"
         var id: String { rawValue }
     }
 
@@ -511,6 +517,7 @@ struct MacReviewView: View {
         case .all: return true
         case .retried: return notes.retried.contains(id)
         case .wrong: return notes.wrong.contains(id)
+        case .triedAgain: return notes.tries[id] != nil
         case .rerecorded: return notes.rerecorded.contains(id)
         }
     }
@@ -552,6 +559,7 @@ struct MacReviewView: View {
                     TableColumn("Text", value: \.text)
                     TableColumn("Notes") { r in
                         Text([notes.retried.contains(r.id) ? "retried" : nil,
+                              notes.tries[r.id].map { "tried again ×\($0)" },
                               notes.rerecorded.contains(r.id) ? "re-recorded" : nil].compactMap { $0 }.joined(separator: ", "))
                             .foregroundStyle(.secondary)
                     }
@@ -566,19 +574,35 @@ struct MacReviewView: View {
                     .width(30)
                 }
 
+                if runner.isRunning {
+                    HStack(spacing: 12) {
+                        ProgressView(value: Double(runner.made + runner.failed.count), total: Double(max(1, runner.total)))
+                            .frame(maxWidth: 260)
+                        Text(runner.current.map { "Trying again: \($0.id) “\($0.text)”" } ?? "Working…").lineLimit(1)
+                        Spacer()
+                        Button("Stop") { runner.stop() }.disabled(runner.stopRequested)
+                    }
+                } else if let m = runner.lastMessage {
+                    Text(m).foregroundStyle(.secondary)
+                }
                 HStack {
-                    Button { queue.stop(); player.stop(); rerecording = true } label: {
-                        Label("Re-record marked words (\(wrongRows.count))…", systemImage: "mic.fill")
+                    Button { tryAgain() } label: {
+                        Label("Try again with new settings (\(wrongRows.count))", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(wrongRows.isEmpty)
+                    .disabled(wrongRows.isEmpty || runner.isRunning || engine.isBusy || voice == nil)
+                    .help("Remake the marked words with OmniVoice using different settings each time. The old clips are kept in _replaced.")
+                    Button { queue.stop(); player.stop(); rerecording = true } label: {
+                        Label("Re-record by hand (\(wrongRows.count))…", systemImage: "mic.fill")
+                    }
+                    .disabled(wrongRows.isEmpty || runner.isRunning)
                     if !notes.wrong.isEmpty {
                         Button("Clear all marks") {
                             notes = ReviewNotes.edit(folder) { $0.wrong.removeAll() }
                         }
                     }
                     Spacer()
-                    Text("Tick a word as wrong while listening (W), or in the list. Re-recording keeps the old clip in _replaced.")
+                    Text(voice.map { "Try again uses \($0.displayName) (set on the Batch page)." } ?? "Choose a voice on the Batch page.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -592,6 +616,7 @@ struct MacReviewView: View {
         .navigationTitle("Review")
         .onAppear { reload() }
         .onDisappear { queue.stop() }
+        .onChange(of: runner.isRunning) { _, running in if !running { reload() } }
         .sheet(isPresented: $rerecording, onDismiss: reload) {
             if let folder { MacRerecordSheet(rows: wrongRows, folder: folder) }
         }
@@ -608,6 +633,21 @@ struct MacReviewView: View {
             error = nil
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    private var voice: Voice? { voices.myVoices.first { $0.id == voiceID } ?? voices.myVoices.first }
+
+    private func tryAgain() {
+        guard let folder, let voice else { return }
+        queue.stop(); player.stop()
+        var st = CloneEngine.Settings()
+        st.language = language
+        st.qualitySteps = steps
+        let todo = wrongRows
+        Task {
+            await runner.tryAgain(todo, in: folder, voice: voice, settings: st, engine: engine)
+            filter = .triedAgain
         }
     }
 
@@ -720,16 +760,7 @@ struct MacRerecordSheet: View {
             guard s.count > BatchRunner.sampleRate / 10 else { message = "That recording was too quiet or too short. Record again."; return }
             // keep the old clip, never overwrite it
             let target = BatchRunner.mp3URL(folder, row.id)
-            if FileManager.default.fileExists(atPath: target.path) {
-                let keep = folder.appendingPathComponent("_replaced", isDirectory: true)
-                try FileManager.default.createDirectory(at: keep, withIntermediateDirectories: true)
-                var dest = keep.appendingPathComponent(target.lastPathComponent)
-                var n = 2
-                while FileManager.default.fileExists(atPath: dest.path) {
-                    dest = keep.appendingPathComponent("\(row.id) \(n).mp3"); n += 1
-                }
-                try FileManager.default.moveItem(at: target, to: dest)
-            }
+            try BatchRunner.setOldClipAside(folder, row.id)
             try BatchRunner.writeMP3(s, to: target)
             ReviewNotes.edit(folder) { $0.wrong.remove(row.id); $0.rerecorded.insert(row.id) }
             done.insert(row.id)

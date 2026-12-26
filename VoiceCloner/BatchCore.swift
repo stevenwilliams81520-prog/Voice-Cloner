@@ -163,6 +163,82 @@ final class BatchRunner: ObservableObject {
         ]
     }
 
+    /// The n-th "try again" for a word (n = 1, 2, 3…): each uses settings the batch didn't, so the
+    /// result is different every time (OmniVoice gives the same clip for the same settings).
+    nonisolated static func variant(_ n: Int, text: String, steps: Int) -> (text: String, duration: Double?, steps: Int?) {
+        let stop = text.last.map { ".!?…".contains($0) } == true ? text : text + "."
+        let cap = text.prefix(1).uppercased() + text.dropFirst()
+        let list: [(String, Double?, Int?)] = [
+            (stop, 1.5, 24), (text, 2.0, 24), (cap + ".", nil, 24), (stop, 2.8, nil),
+            (text, 1.6, 40), (cap + "!", 2.2, nil), (stop, 2.4, 40), (text, 3.0, 24),
+        ]
+        let v = list[(max(1, n) - 1) % list.count]
+        let round = (max(1, n) - 1) / list.count          // later rounds nudge the length again
+        let dur: Double? = v.1.map { $0 + 0.3 * Double(round) } ?? (round > 0 ? 1.4 + 0.3 * Double(round) : nil)
+        let st: Int? = v.2 ?? steps
+        return (text: v.0, duration: dur, steps: st)
+    }
+
+    /// Review's "Try again": remakes `rows` with new settings each time. The old clip goes into
+    /// _replaced (never overwritten) and the word is unmarked, ready to listen to again.
+    func tryAgain(_ rows: [BatchList.Row], in folder: URL, voice: Voice, settings: CloneEngine.Settings,
+                  engine: CloneEngine) async {
+        guard !isRunning, !rows.isEmpty else { return }
+        total = rows.count; existing = 0; made = 0; failed = []; retried = 0
+        genSeconds = 0; secondsPerClip = nil; recent = []; started = Date(); lastMessage = nil
+        isRunning = true; stopRequested = false; isPaused = false
+        ScreenAwake.set("batch", true)
+        defer {
+            isRunning = false; stopRequested = false; isPaused = false; current = nil
+            ScreenAwake.set("batch", false)
+            MLX.Memory.clearCache()
+        }
+        for row in rows {
+            if stopRequested { break }
+            current = row
+            let t0 = Date()
+            var n = ReviewNotes.load(folder).tries[row.id] ?? 0
+            do {
+                var s: [Float] = []
+                for _ in 0..<4 {                       // skip any setting that comes out as static
+                    n += 1
+                    let v = Self.variant(n, text: row.text, steps: settings.qualitySteps)
+                    let raw = try await engine.speakSamples(text: v.text, voice: voice, settings: settings,
+                                                            duration: v.duration, steps: v.steps)
+                    if !NoiseCheck.isStatic(raw) { s = raw; break }
+                }
+                if s.isEmpty { throw BatchError.staticOnly(4) }
+                s = Self.tidy(s)
+                try Self.setOldClipAside(folder, row.id)
+                try Self.writeMP3(s, to: Self.mp3URL(folder, row.id))
+                ReviewNotes.edit(folder) { $0.wrong.remove(row.id); $0.tries[row.id] = n }
+                made += 1
+                genSeconds += Date().timeIntervalSince(t0)
+                secondsPerClip = genSeconds / Double(made)
+                note(Result(id: row.id, text: row.text, ok: true, seconds: Double(s.count) / Double(Self.sampleRate), note: "try \(n)"))
+            } catch {
+                ReviewNotes.edit(folder) { $0.tries[row.id] = n }
+                failed.append(row.id)
+                note(Result(id: row.id, text: row.text, ok: false, seconds: 0, note: error.localizedDescription))
+            }
+        }
+        lastMessage = "Tried again: \(made) remade\(failed.isEmpty ? "" : ", \(failed.count) failed"). Listen to them under “Tried again”; tick any still wrong to try once more or re-record."
+    }
+
+    /// Moves an existing <id>.mp3 into _replaced (as "<id> 2.mp3" etc. if one is already there).
+    nonisolated static func setOldClipAside(_ folder: URL, _ id: String) throws {
+        let target = mp3URL(folder, id)
+        guard FileManager.default.fileExists(atPath: target.path) else { return }
+        let keep = folder.appendingPathComponent("_replaced", isDirectory: true)
+        try FileManager.default.createDirectory(at: keep, withIntermediateDirectories: true)
+        var dest = keep.appendingPathComponent(target.lastPathComponent)
+        var n = 2
+        while FileManager.default.fileExists(atPath: dest.path) {
+            dest = keep.appendingPathComponent("\(id) \(n).mp3"); n += 1
+        }
+        try FileManager.default.moveItem(at: target, to: dest)
+    }
+
     /// Checks the finished clips of `rows` for static. Static ones are moved into "_static" inside
     /// the folder (not deleted), so Carry on makes them again, with the automatic retries.
     /// Returns their ids.
@@ -411,6 +487,18 @@ struct ReviewNotes: Codable, Equatable {
     var retried: Set<String> = []
     var wrong: Set<String> = []
     var rerecorded: Set<String> = []
+    /// How many times each word has been tried again from Review (each time with different settings).
+    var tries: [String: Int] = [:]
+
+    enum CodingKeys: String, CodingKey { case retried, wrong, rerecorded, tries }
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        retried = try c.decodeIfPresent(Set<String>.self, forKey: .retried) ?? []
+        wrong = try c.decodeIfPresent(Set<String>.self, forKey: .wrong) ?? []
+        rerecorded = try c.decodeIfPresent(Set<String>.self, forKey: .rerecorded) ?? []
+        tries = try c.decodeIfPresent([String: Int].self, forKey: .tries) ?? [:]
+    }
 
     static func url(_ folder: URL) -> URL { folder.appendingPathComponent("_review.json") }
 
