@@ -202,7 +202,10 @@ final class CloneEngine: ObservableObject {
 
     /// Batch mode: speaks one short text with OmniVoice in `voice` and returns the 24 kHz samples
     /// (nothing is written). Doesn't clear MLX's cache each time; the batch does that now and then.
-    func speakSamples(text: String, voice: Voice, settings: Settings) async throws -> [Float] {
+    /// `duration` (seconds) fixes the output length instead of estimating it from the text;
+    /// `steps` overrides the quality steps. Batch mode uses both to retry a word that came out as static.
+    func speakSamples(text: String, voice: Voice, settings: Settings,
+                      duration: Double? = nil, steps: Int? = nil) async throws -> [Float] {
         if !isReady(.omnivoice) { await load(.omnivoice) }
         guard isReady(.omnivoice), let box, box.omnivoice != nil else { throw CloneError.notReady }
         if voice.tooLong { throw CloneError.voiceTooLong }
@@ -218,7 +221,8 @@ final class CloneEngine: ObservableObject {
             let piece = try await Task.detached(priority: .userInitiated) { () throws -> [Float] in
                 guard let m = box.omnivoice else { throw CloneError.notReady }
                 return try m.generate(text: chunk, referenceAudio: refURL, referenceText: refText,
-                                      language: settings.language, numSteps: settings.qualitySteps)
+                                      language: settings.language, duration: duration,
+                                      numSteps: steps ?? settings.qualitySteps)
             }.value
             if !audio.isEmpty { audio += gap }
             audio += piece

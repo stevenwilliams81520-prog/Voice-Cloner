@@ -12,6 +12,7 @@ For lists such as the Berfau vocal dictionary. Choose a CSV with the columns `id
 - "Test: only the first 50 rows" is on by default; turn it off for the whole list.
 - Pause waits for the current clip and keeps the model loaded; Resume carries straight on. Stop ends the run (Carry on later skips what's made).
 - Mac app: Play all plays every finished clip in list order (from a chosen id, with an optional gap), with Previous / Next / Stop.
+- Every clip is checked for static (YIN pitch test: speech has a voice pitch, hiss doesn't). OmniVoice is deterministic, so a static word is retried with a full stop, a fixed 1.8 / 2.4 s length, then more quality steps. The Mac's *Find static…* sets aside finished clips that are static (into `_static`) so Carry on remakes them.
 - Each clip has the silence trimmed from its ends (60 ms kept) and is levelled to about -1 dB.
 - MP3s are made with LAME 3.100 (`VoiceCloner/LAME`, LGPL, see `COPYING.LAME.txt`); `vc_mp3.c` is the small wrapper Swift calls.
 

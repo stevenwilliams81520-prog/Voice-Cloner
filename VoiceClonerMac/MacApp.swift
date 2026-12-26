@@ -154,9 +154,17 @@ struct MacBatchView: View {
                         HStack {
                             Text("\(existingCount) of \(list.rows.count)")
                             if existingCount > 0 {
+                                Button("Find static…") { findStatic() }
+                                    .help("Listen through the finished clips for any that came out as static / hiss, and set them aside so Carry on makes them again.")
+                                    .disabled(runner.checking != nil)
                                 Button("Start again…") { confirmRestart = true }
                                     .help("Make every clip afresh, e.g. with a different voice. The clips made so far are kept in a renamed folder.")
                             }
+                        }
+                    }
+                    if let c = runner.checking {
+                        ProgressView(value: Double(c.done), total: Double(max(1, c.total))) {
+                            Text("Checking for static: \(c.done) of \(c.total)").font(.caption)
                         }
                     }
                     Text("Starts with " + list.rows.prefix(3).map { "\($0.id) “\($0.text)”" }.joined(separator: ", "))
@@ -231,7 +239,7 @@ struct MacBatchView: View {
                         .controlSize(.large)
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(list == nil || voice == nil || engine.isBusy)
+                        .disabled(list == nil || voice == nil || engine.isBusy || runner.checking != nil)
                     }
                 }
             } header: { Text("Run") } footer: {
@@ -268,6 +276,7 @@ struct MacBatchView: View {
                         stat("Made", "\(runner.made)")
                         stat("Skipped (already there)", "\(runner.existing)")
                         stat("Failed", "\(runner.failed.count)")
+                        stat("Retried (static)", "\(runner.retried)")
                         stat("Per clip", runner.secondsPerClip.map { String(format: "%.1f s", $0) } ?? "–")
                         stat("Running for", runner.started.map { MacFiles.duration(Date().timeIntervalSince($0)) } ?? "–")
                     }
@@ -294,9 +303,10 @@ struct MacBatchView: View {
                     TableColumn("id", value: \.id).width(min: 70, ideal: 90)
                     TableColumn("Text", value: \.text)
                     TableColumn("Length") { r in
-                        Text(r.ok ? String(format: "%.2f s", r.seconds) : r.note).foregroundStyle(r.ok ? Color.primary : Color.red)
+                        Text(r.ok ? String(format: "%.2f s", r.seconds) + (r.note.isEmpty ? "" : " · " + r.note) : r.note)
+                            .foregroundStyle(r.ok ? Color.primary : Color.red)
                     }
-                    .width(min: 70, ideal: 110)
+                    .width(min: 70, ideal: 150)
                     TableColumn("") { r in
                         if r.ok, let list {
                             let url = BatchRunner.mp3URL(outFolder(list), r.id)
@@ -378,6 +388,16 @@ struct MacBatchView: View {
             refreshCount()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    private func findStatic() {
+        guard let list else { return }
+        queue.stop(); player.stop()
+        let folder = outFolder(list)
+        Task {
+            _ = await runner.checkForStatic(list.rows, in: folder)
+            refreshCount()
         }
     }
 

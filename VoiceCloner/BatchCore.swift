@@ -1,4 +1,6 @@
 import Foundation
+import Accelerate
+import AudioCommon
 import MLX
 
 // Batch mode's engine, shared by the iPhone Batch tab and the Mac app.
@@ -115,6 +117,10 @@ final class BatchRunner: ObservableObject {
     @Published private(set) var secondsPerClip: Double?
     @Published private(set) var started: Date?
     @Published var lastMessage: String?
+    /// Words that first came out as static and were fixed by a retry, in this run.
+    @Published private(set) var retried = 0
+    /// While checking finished clips for static: (checked, total).
+    @Published private(set) var checking: (done: Int, total: Int)?
     /// The clips handled in this run, newest first (shown as a table on the Mac).
     @Published private(set) var recent: [Result] = []
 
@@ -143,6 +149,48 @@ final class BatchRunner: ObservableObject {
     /// How many of `rows` already have a clip in `folder`.
     nonisolated static func countExisting(_ rows: [BatchList.Row], in folder: URL) -> Int {
         rows.reduce(0) { $0 + (exists(folder, $1.id) ? 1 : 0) }
+    }
+
+    /// What to try, in order, until a word sounds like speech.
+    nonisolated static func attempts(for text: String, steps: Int) -> [(text: String, duration: Double?, steps: Int?)] {
+        let stop = text.last.map { ".!?…".contains($0) } == true ? text : text + "."
+        return [
+            (text, nil, nil),       // as written, length estimated from the text
+            (stop, nil, nil),       // with a full stop
+            (stop, 1.8, nil),       // a fixed, slightly longer length
+            (text, 2.4, nil),
+            (stop, 2.0, max(32, steps * 2)),   // more quality steps
+        ]
+    }
+
+    /// Checks the finished clips of `rows` for static. Static ones are moved into "_static" inside
+    /// the folder (not deleted), so Carry on makes them again, with the automatic retries.
+    /// Returns their ids.
+    func checkForStatic(_ rows: [BatchList.Row], in folder: URL) async -> [String] {
+        guard !isRunning, checking == nil else { return [] }
+        let todo = rows.filter { Self.exists(folder, $0.id) }
+        checking = (0, todo.count)
+        defer { checking = nil }
+        var bad: [String] = []
+        let staticDir = folder.appendingPathComponent("_static", isDirectory: true)
+        for (i, row) in todo.enumerated() {
+            let url = Self.mp3URL(folder, row.id)
+            let isStatic = await Task.detached(priority: .userInitiated) { () -> Bool in
+                guard let s = try? AudioFileLoader.load(url: url, targetSampleRate: BatchRunner.sampleRate), !s.isEmpty else { return false }
+                return NoiseCheck.isStatic(s)
+            }.value
+            if isStatic {
+                try? FileManager.default.createDirectory(at: staticDir, withIntermediateDirectories: true)
+                let dest = staticDir.appendingPathComponent(url.lastPathComponent)
+                try? FileManager.default.removeItem(at: dest)
+                if (try? FileManager.default.moveItem(at: url, to: dest)) != nil { bad.append(row.id) }
+            }
+            if i % 10 == 0 || i == todo.count - 1 { checking = (i + 1, todo.count) }
+        }
+        lastMessage = bad.isEmpty
+            ? "Checked \(todo.count) clips: none were static."
+            : "Found \(bad.count) static clip\(bad.count == 1 ? "" : "s"): \(bad.prefix(12).joined(separator: ", "))\(bad.count > 12 ? "…" : ""). They've been moved into the _static folder; press Carry on to make them again (static words are now retried automatically)."
+        return bad
     }
 
     /// Start again without losing anything: the folder of clips made so far is renamed
@@ -177,7 +225,7 @@ final class BatchRunner: ObservableObject {
         let rows = limit.map { Array(list.rows.prefix($0)) } ?? list.rows
         total = rows.count
         existing = Self.countExisting(rows, in: folder)
-        made = 0; failed = []; genSeconds = 0; secondsPerClip = nil; recent = []
+        made = 0; failed = []; retried = 0; genSeconds = 0; secondsPerClip = nil; recent = []
         started = Date(); lastMessage = nil
         isRunning = true; stopRequested = false; isPaused = false
         ScreenAwake.set("batch", true)
@@ -201,7 +249,20 @@ final class BatchRunner: ObservableObject {
             current = row
             let t0 = Date()
             do {
-                var s = try await engine.speakSamples(text: row.text, voice: voice, settings: settings)
+                // OmniVoice is deterministic, so a word that comes out as static would do so every time.
+                // Very short words sometimes do; changing the inputs (a full stop, a fixed length,
+                // more steps) gives the model a different start, so try those until it sounds like speech.
+                var s: [Float] = []
+                var tries = 0
+                for a in Self.attempts(for: row.text, steps: settings.qualitySteps) {
+                    if tries > 0 && stopRequested { break }
+                    tries += 1
+                    let raw = try await engine.speakSamples(text: a.text, voice: voice, settings: settings,
+                                                            duration: a.duration, steps: a.steps)
+                    if !NoiseCheck.isStatic(raw) { s = raw; break }
+                }
+                if s.isEmpty { throw BatchError.staticOnly(tries) }
+                if tries > 1 { retried += 1 }
                 s = Self.tidy(s)
                 try Self.writeMP3(s, to: Self.mp3URL(folder, row.id))
                 made += 1
@@ -209,7 +270,7 @@ final class BatchRunner: ObservableObject {
                 secondsPerClip = genSeconds / Double(made)
                 let secs = Double(s.count) / Double(Self.sampleRate)
                 log += "\(row.id),ok,\(String(format: "%.2f", secs))\n"
-                note(Result(id: row.id, text: row.text, ok: true, seconds: secs, note: ""))
+                note(Result(id: row.id, text: row.text, ok: true, seconds: secs, note: tries > 1 ? "fixed on try \(tries)" : ""))
             } catch {
                 failed.append(row.id)
                 note(Result(id: row.id, text: row.text, ok: false, seconds: 0, note: error.localizedDescription))
@@ -229,7 +290,7 @@ final class BatchRunner: ObservableObject {
 
         let word = stopRequested ? "Stopped" : "Finished"
         lastMessage = (lastMessage.map { $0 + " " } ?? "") +
-            "\(word): made \(made), skipped \(existing) that already existed" +
+            "\(word): made \(made)\(retried > 0 ? " (\(retried) needed a retry)" : ""), skipped \(existing) that already existed" +
             (failed.isEmpty ? "." : ", \(failed.count) failed (\(failed.prefix(8).joined(separator: ", "))\(failed.count > 8 ? "…" : "")). Start again to retry them.")
     }
 
@@ -272,3 +333,71 @@ final class BatchRunner: ObservableObject {
     }
 }
 
+
+enum BatchError: LocalizedError {
+    case staticOnly(Int)
+    var errorDescription: String? {
+        switch self {
+        case .staticOnly(let n): return "came out as static on all \(n) tries"
+        }
+    }
+}
+
+/// Tells a spoken word from static / hiss: real voiced speech has a steady pitch (found with YIN),
+/// noise doesn't. Tested on static from OmniVoice, white / pink / brown noise and spoken words.
+enum NoiseCheck {
+    /// Share (0...1) of the clip's loud 40 ms frames that have a voice-like pitch. Static ≈ 0, speech ≈ 0.8–1.
+    static func pitchedFraction(_ s: [Float], sampleRate: Int = 24000) -> Double {
+        let n = s.count / 2
+        guard n > 0 else { return 0 }
+        // half the sample rate is plenty for pitch, and four times quicker
+        var x = [Float](repeating: 0, count: n)
+        for i in 0..<n { x[i] = (s[2 * i] + s[2 * i + 1]) * 0.5 }
+        let r = sampleRate / 2
+        let win = r * 40 / 1000, hop = r * 20 / 1000, w = win / 2
+        let tmin = r / 400, tmax = r / 70          // 70–400 Hz voices
+        guard x.count > win, w + tmax <= win else { return 0 }
+        var starts: [Int] = []
+        var i = 0
+        while i + win < x.count { starts.append(i); i += hop }
+        guard !starts.isEmpty else { return 0 }
+        var loud = 0, pitched = 0
+        x.withUnsafeBufferPointer { xp in
+            guard let base = xp.baseAddress else { return }
+            var rms = [Float](repeating: 0, count: starts.count)
+            for (k, st) in starts.enumerated() {
+                var m: Float = 0
+                vDSP_measqv(base + st, 1, &m, vDSP_Length(win))
+                rms[k] = m.squareRoot()
+            }
+            let th = max((rms.max() ?? 0) * 0.15, 0.005)
+            var d = [Float](repeating: 0, count: tmax + 1)
+            for (k, st) in starts.enumerated() where rms[k] > th {
+                loud += 1
+                let f = base + st
+                var zc = 0
+                for j in 1..<win where (f[j] >= 0) != (f[j - 1] >= 0) { zc += 1 }
+                if Double(zc) / Double(win - 1) >= 0.3 { continue }      // clearly unvoiced
+                var e0: Float = 0
+                vDSP_svesq(f, 1, &e0, vDSP_Length(w))
+                var et = e0
+                for t in 0...tmax {
+                    if t > 0 { et += f[t + w - 1] * f[t + w - 1] - f[t - 1] * f[t - 1] }
+                    var c: Float = 0
+                    vDSP_dotpr(f, 1, f + t, 1, &c, vDSP_Length(w))
+                    d[t] = max(0, e0 + et - 2 * c)
+                }
+                var cum: Float = 0, best = Float.greatestFiniteMagnitude
+                for t in 1...tmax {
+                    cum += d[t]
+                    let dn = cum > 1e-12 ? d[t] * Float(t) / cum : 1
+                    if t >= tmin && dn < best { best = dn }
+                }
+                if best < 0.25 { pitched += 1 }
+            }
+        }
+        return loud > 0 ? Double(pitched) / Double(loud) : 0
+    }
+
+    static func isStatic(_ s: [Float]) -> Bool { pitchedFraction(s) < 0.2 }
+}
