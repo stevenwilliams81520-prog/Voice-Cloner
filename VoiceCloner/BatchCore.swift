@@ -9,7 +9,7 @@ import MLX
 
 /// A CSV with at least the columns `id` and `text` (any other columns are ignored).
 struct BatchList {
-    struct Row { let id: String; let text: String }
+    struct Row: Identifiable { let id: String; let text: String }
     let name: String        // file name without .csv: the output folder's name
     let rows: [Row]
 
@@ -262,7 +262,10 @@ final class BatchRunner: ObservableObject {
                     if !NoiseCheck.isStatic(raw) { s = raw; break }
                 }
                 if s.isEmpty { throw BatchError.staticOnly(tries) }
-                if tries > 1 { retried += 1 }
+                if tries > 1 {
+                    retried += 1
+                    ReviewNotes.edit(folder) { $0.retried.insert(row.id) }
+                }
                 s = Self.tidy(s)
                 try Self.writeMP3(s, to: Self.mp3URL(folder, row.id))
                 made += 1
@@ -400,4 +403,33 @@ enum NoiseCheck {
     }
 
     static func isStatic(_ s: [Float]) -> Bool { pitchedFraction(s) < 0.2 }
+}
+
+/// Review notes for a folder of clips, kept beside them in _review.json: which words needed a
+/// retry, which were marked wrong while listening, and which were re-recorded by hand.
+struct ReviewNotes: Codable, Equatable {
+    var retried: Set<String> = []
+    var wrong: Set<String> = []
+    var rerecorded: Set<String> = []
+
+    static func url(_ folder: URL) -> URL { folder.appendingPathComponent("_review.json") }
+
+    static func load(_ folder: URL) -> ReviewNotes {
+        guard let d = try? Data(contentsOf: url(folder)),
+              let n = try? JSONDecoder().decode(ReviewNotes.self, from: d) else { return ReviewNotes() }
+        return n
+    }
+
+    func save(_ folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(self).write(to: Self.url(folder), options: .atomic)
+    }
+
+    @discardableResult
+    static func edit(_ folder: URL, _ change: (inout ReviewNotes) -> Void) -> ReviewNotes {
+        var n = load(folder)
+        change(&n)
+        n.save(folder)
+        return n
+    }
 }

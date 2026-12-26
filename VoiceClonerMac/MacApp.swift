@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AVFoundation
+import AudioCommon
 import UniformTypeIdentifiers
 
 /// Voice Cloner for Mac: a proper Mac window for long jobs (Batch) and the voices they use.
@@ -26,9 +27,15 @@ struct VoiceClonerMacApp: App {
 }
 
 private enum Page: String, CaseIterable, Identifiable {
-    case batch = "Batch", voices = "Voices"
+    case batch = "Batch", review = "Review", voices = "Voices"
     var id: String { rawValue }
-    var icon: String { self == .batch ? "list.number" : "person.wave.2" }
+    var icon: String {
+        switch self {
+        case .batch: return "list.number"
+        case .review: return "checklist"
+        case .voices: return "person.wave.2"
+        }
+    }
 }
 
 struct MacRootView: View {
@@ -43,6 +50,7 @@ struct MacRootView: View {
         } detail: {
             switch page ?? .batch {
             case .batch: MacBatchView()
+            case .review: MacReviewView()
             case .voices: MacVoicesView()
             }
         }
@@ -70,6 +78,12 @@ enum MacFiles {
         } else {
             NSWorkspace.shared.open(url.deletingLastPathComponent())
         }
+    }
+
+    /// Where a list's clips go: the chosen folder (or Documents/Voice Cloner/Batch) / <csv name>.
+    static func batchParent(_ folderPath: String) -> URL {
+        folderPath.isEmpty ? home.appendingPathComponent("Batch", isDirectory: true)
+                           : URL(fileURLWithPath: folderPath, isDirectory: true)
     }
 
     static var home: URL {
@@ -103,14 +117,10 @@ struct MacBatchView: View {
     @State private var error: String?
     @StateObject private var queue = ClipQueue()
     @State private var confirmRestart = false
-    @State private var startID = ""
 
     private static let testRows = 50
     private var voice: Voice? { voices.myVoices.first { $0.id == voiceID } ?? voices.myVoices.first }
-    private var parent: URL {
-        folderPath.isEmpty ? MacFiles.home.appendingPathComponent("Batch", isDirectory: true)
-                           : URL(fileURLWithPath: folderPath, isDirectory: true)
-    }
+    private var parent: URL { MacFiles.batchParent(folderPath) }
     private func outFolder(_ l: BatchList) -> URL { parent.appendingPathComponent(l.name, isDirectory: true) }
 
     var body: some View {
@@ -256,7 +266,11 @@ struct MacBatchView: View {
     // right: how it's going
     private var progressPane: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if list != nil { playAllBar }
+            if list != nil {
+                PlayAllBar(queue: queue, count: existingCount,
+                           countLabel: existingCount == 0 ? "No finished clips yet" : "\(existingCount) finished clips, in list order",
+                           items: finishedClips, onStart: { player.stop() })
+            }
             if runner.total == 0 && !runner.isRunning {
                 ContentUnavailableView("Nothing running", systemImage: "waveform",
                                        description: Text(existingCount > 0 ? "Press Play all to listen to the clips made so far, or Carry on to make the rest."
@@ -337,56 +351,6 @@ struct MacBatchView: View {
         }
     }
 
-    // Play all: every finished clip, one after another
-    private var playAllBar: some View {
-        HStack(spacing: 10) {
-            if queue.isPlaying {
-                Button { queue.previous() } label: { Image(systemName: "backward.fill") }
-                    .help("Previous word (←)")
-                    .keyboardShortcut(.leftArrow, modifiers: [])
-                Button { queue.isPaused ? queue.resume() : queue.pause() } label: {
-                    Label(queue.isPaused ? "Resume" : "Pause", systemImage: queue.isPaused ? "play.fill" : "pause.fill")
-                        .frame(minWidth: 80)
-                }
-                .buttonStyle(.borderedProminent)
-                .help("Pause / resume (space)")
-                .keyboardShortcut(.space, modifiers: [])
-                Button { queue.replay() } label: { Image(systemName: "arrow.counterclockwise") }
-                    .help("Play this word again")
-                Button { queue.next() } label: { Image(systemName: "forward.fill") }
-                    .help("Next word (→)")
-                    .keyboardShortcut(.rightArrow, modifiers: [])
-                Button { queue.stop() } label: { Image(systemName: "stop.fill") }.help("Stop playing")
-                if let c = queue.current {
-                    Text("\(queue.isPaused ? "Paused at" : "Playing") \(queue.index + 1) of \(queue.items.count):  \(c.id)  “\(c.text)”")
-                        .font(.headline)
-                        .lineLimit(1).monospacedDigit()
-                        .textSelection(.enabled)
-                }
-            } else {
-                Button {
-                    player.stop()
-                    queue.play(finishedClips(), from: startID)
-                } label: { Label("Play all", systemImage: "play.fill") }
-                .disabled(list == nil || existingCount == 0)
-                Text("from id").foregroundStyle(.secondary)
-                TextField("first", text: $startID).frame(width: 90).textFieldStyle(.roundedBorder)
-                Text(existingCount == 0 ? "No finished clips yet" : "\(existingCount) finished clips, in list order")
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Picker("Gap", selection: $queue.gap) {
-                Text("No gap").tag(0.0)
-                Text("0.5 s gap").tag(0.5)
-                Text("1 s gap").tag(1.0)
-            }
-            .labelsHidden()
-            .frame(width: 110)
-        }
-        .padding(10)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-    }
-
     private func stat(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(.title3.weight(.semibold)).monospacedDigit()
@@ -443,6 +407,337 @@ struct MacBatchView: View {
         Task {
             await runner.run(list: list, limit: testFirst ? Self.testRows : nil, folder: folder,
                              voice: voice, settings: s, engine: engine, access: nil)
+        }
+    }
+}
+
+// MARK: - Play all bar (shared by Batch and Review)
+
+struct PlayAllBar: View {
+    @ObservedObject var queue: ClipQueue
+    let count: Int
+    let countLabel: String
+    let items: () -> [ClipQueue.Item]
+    var isMarked: ((String) -> Bool)? = nil
+    var toggleMark: ((String) -> Void)? = nil
+    var onStart: () -> Void = {}
+    @State private var startID = ""
+    @State private var marks = 0     // redraws the Mark button after a change
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if queue.isPlaying {
+                Button { queue.previous() } label: { Image(systemName: "backward.fill") }
+                    .help("Previous word (←)")
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button { queue.isPaused ? queue.resume() : queue.pause() } label: {
+                    Label(queue.isPaused ? "Resume" : "Pause", systemImage: queue.isPaused ? "play.fill" : "pause.fill")
+                        .frame(minWidth: 80)
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Pause / resume (space)")
+                .keyboardShortcut(.space, modifiers: [])
+                Button { queue.replay() } label: { Image(systemName: "arrow.counterclockwise") }
+                    .help("Play this word again")
+                Button { queue.next() } label: { Image(systemName: "forward.fill") }
+                    .help("Next word (→)")
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+                Button { queue.stop() } label: { Image(systemName: "stop.fill") }.help("Stop playing")
+                if let c = queue.current {
+                    if let toggleMark, let isMarked {
+                        let on = isMarked(c.id)
+                        Button { toggleMark(c.id); marks += 1 } label: {
+                            Label(on ? "Marked wrong" : "Mark wrong", systemImage: on ? "xmark.circle.fill" : "xmark.circle")
+                        }
+                        .tint(on ? Color.red : nil)
+                        .help("Tick this word as wrong, to re-record it (W)")
+                        .keyboardShortcut("w", modifiers: [])
+                        .id(marks)
+                    }
+                    Text("\(queue.isPaused ? "Paused at" : "Playing") \(queue.index + 1) of \(queue.items.count):  \(c.id)  “\(c.text)”")
+                        .font(.headline)
+                        .lineLimit(1).monospacedDigit()
+                        .textSelection(.enabled)
+                }
+            } else {
+                Button {
+                    onStart()
+                    queue.play(items(), from: startID)
+                } label: { Label("Play all", systemImage: "play.fill") }
+                .disabled(count == 0)
+                Text("from id").foregroundStyle(.secondary)
+                TextField("first", text: $startID).frame(width: 90).textFieldStyle(.roundedBorder)
+                Text(countLabel).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Picker("Gap", selection: $queue.gap) {
+                Text("No gap").tag(0.0)
+                Text("0.5 s gap").tag(0.5)
+                Text("1 s gap").tag(1.0)
+            }
+            .labelsHidden()
+            .frame(width: 110)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+// MARK: - Review
+
+/// Listen through a list's clips, tick the wrong ones, and re-record them by hand.
+struct MacReviewView: View {
+    @EnvironmentObject var player: Player
+    @AppStorage("macBatchFolder") private var folderPath = ""
+    @AppStorage("macBatchCSV") private var csvPath = ""
+    @StateObject private var queue = ClipQueue()
+    @State private var list: BatchList?
+    @State private var notes = ReviewNotes()
+    @State private var finished: Set<String> = []
+    @State private var filter = Filter.all
+    @State private var rerecording = false
+    @State private var error: String?
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All finished", retried = "Retried (static)", wrong = "Marked wrong", rerecorded = "Re-recorded"
+        var id: String { rawValue }
+    }
+
+    private var folder: URL? { list.map { MacFiles.batchParent(folderPath).appendingPathComponent($0.name, isDirectory: true) } }
+
+    private func matches(_ id: String, _ f: Filter) -> Bool {
+        guard finished.contains(id) else { return false }
+        switch f {
+        case .all: return true
+        case .retried: return notes.retried.contains(id)
+        case .wrong: return notes.wrong.contains(id)
+        case .rerecorded: return notes.rerecorded.contains(id)
+        }
+    }
+    private var rows: [BatchList.Row] { list?.rows.filter { matches($0.id, filter) } ?? [] }
+    private func count(_ f: Filter) -> Int { list?.rows.reduce(0) { $0 + (matches($1.id, f) ? 1 : 0) } ?? 0 }
+    private var wrongRows: [BatchList.Row] { list?.rows.filter { matches($0.id, .wrong) } ?? [] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let list, let folder {
+                HStack {
+                    Text(list.name + ".csv").font(.title3.bold())
+                    Text(folder.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    Spacer()
+                    Button { reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                }
+                Picker("Show", selection: $filter) {
+                    ForEach(Filter.allCases) { f in Text("\(f.rawValue) (\(count(f)))").tag(f) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .onChange(of: filter) { _, _ in queue.stop() }
+
+                PlayAllBar(queue: queue, count: rows.count,
+                           countLabel: "\(rows.count) clips: \(filter.rawValue.lowercased())",
+                           items: { rows.map { ClipQueue.Item(id: $0.id, text: $0.text, url: BatchRunner.mp3URL(folder, $0.id)) } },
+                           isMarked: { notes.wrong.contains($0) },
+                           toggleMark: { toggleWrong($0) },
+                           onStart: { player.stop() })
+
+                Table(rows) {
+                    TableColumn("Wrong") { r in
+                        Toggle("", isOn: Binding(get: { notes.wrong.contains(r.id) }, set: { _ in toggleWrong(r.id) }))
+                            .toggleStyle(.checkbox)
+                            .labelsHidden()
+                    }
+                    .width(46)
+                    TableColumn("id", value: \.id).width(min: 70, ideal: 90)
+                    TableColumn("Text", value: \.text)
+                    TableColumn("Notes") { r in
+                        Text([notes.retried.contains(r.id) ? "retried" : nil,
+                              notes.rerecorded.contains(r.id) ? "re-recorded" : nil].compactMap { $0 }.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                    }
+                    .width(min: 80, ideal: 130)
+                    TableColumn("") { r in
+                        let url = BatchRunner.mp3URL(folder, r.id)
+                        Button { queue.stop(); player.toggle(url) } label: {
+                            Image(systemName: player.playingURL == url ? "stop.fill" : "play.fill")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .width(30)
+                }
+
+                HStack {
+                    Button { queue.stop(); player.stop(); rerecording = true } label: {
+                        Label("Re-record marked words (\(wrongRows.count))…", systemImage: "mic.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(wrongRows.isEmpty)
+                    if !notes.wrong.isEmpty {
+                        Button("Clear all marks") {
+                            notes = ReviewNotes.edit(folder) { $0.wrong.removeAll() }
+                        }
+                    }
+                    Spacer()
+                    Text("Tick a word as wrong while listening (W), or in the list. Re-recording keeps the old clip in _replaced.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            } else {
+                ContentUnavailableView("No list yet", systemImage: "checklist",
+                                       description: Text("Choose a CSV on the Batch page first."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(20)
+        .navigationTitle("Review")
+        .onAppear { reload() }
+        .onDisappear { queue.stop() }
+        .sheet(isPresented: $rerecording, onDismiss: reload) {
+            if let folder { MacRerecordSheet(rows: wrongRows, folder: folder) }
+        }
+    }
+
+    private func reload() {
+        guard !csvPath.isEmpty, FileManager.default.fileExists(atPath: csvPath) else { list = nil; return }
+        do {
+            let l = try BatchList.read(URL(fileURLWithPath: csvPath))
+            list = l
+            let f = MacFiles.batchParent(folderPath).appendingPathComponent(l.name, isDirectory: true)
+            notes = ReviewNotes.load(f)
+            finished = Set(l.rows.filter { BatchRunner.exists(f, $0.id) }.map(\.id))
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func toggleWrong(_ id: String) {
+        guard let folder else { return }
+        notes = ReviewNotes.edit(folder) { n in
+            if n.wrong.contains(id) { n.wrong.remove(id) } else { n.wrong.insert(id) }
+        }
+    }
+}
+
+/// Goes through the marked words one at a time: record the word, listen, save in place of the clip.
+struct MacRerecordSheet: View {
+    let rows: [BatchList.Row]
+    let folder: URL
+    @EnvironmentObject var player: Player
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var recorder = Recorder()
+    @State private var index = 0
+    @State private var done: Set<String> = []
+    @State private var message: String?
+
+    private var row: BatchList.Row? { rows.indices.contains(index) ? rows[index] : nil }
+    private static let recURL = FileManager.default.temporaryDirectory.appendingPathComponent("rerecord.wav")
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Re-record marked words").font(.title2.bold())
+                Spacer()
+                Text("\(min(index + 1, rows.count)) of \(rows.count) · \(done.count) saved").foregroundStyle(.secondary).monospacedDigit()
+            }
+            if let row {
+                VStack(spacing: 6) {
+                    Text(row.text).font(.system(size: 56, weight: .bold)).minimumScaleFactor(0.4).lineLimit(2)
+                    Text("id \(row.id)" + (done.contains(row.id) ? " · saved" : "")).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+
+                HStack(spacing: 14) {
+                    let old = BatchRunner.mp3URL(folder, row.id)
+                    Button { player.toggle(old) } label: {
+                        Label(player.playingURL == old ? "Stop" : "Hear the current clip", systemImage: "speaker.wave.2")
+                    }
+                    .disabled(recorder.isRecording)
+                    Spacer()
+                    Button {
+                        player.stop()
+                        recorder.isRecording ? recorder.stop() : recorder.start(to: Self.recURL)
+                    } label: {
+                        Label(recorder.isRecording ? "Stop" : (recorder.lastRecording == nil ? "Record" : "Record again"),
+                              systemImage: recorder.isRecording ? "stop.fill" : "mic.fill")
+                            .frame(minWidth: 120)
+                    }
+                    .controlSize(.large)
+                    .tint(.red)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut("r", modifiers: [])
+                    ProgressView(value: Double(recorder.level)).frame(width: 120).opacity(recorder.isRecording ? 1 : 0.3)
+                    Text(String(format: "%.1f s", recorder.elapsed)).monospacedDigit().foregroundStyle(.secondary)
+                    if let rec = recorder.lastRecording, !recorder.isRecording {
+                        Button { player.toggle(rec) } label: {
+                            Label(player.playingURL == rec ? "Stop" : "Listen back", systemImage: "play.fill")
+                        }
+                    }
+                }
+                if recorder.permissionDenied {
+                    Text("Microphone access is off: System Settings › Privacy & Security › Microphone › Voice Cloner.").foregroundStyle(.red)
+                }
+            } else {
+                Text(rows.isEmpty ? "No words are marked." : "That's all the marked words.").font(.title3)
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            }
+            if let message { Text(message).foregroundStyle(.secondary) }
+            HStack {
+                Button { go(-1) } label: { Label("Previous", systemImage: "chevron.left") }
+                    .disabled(index == 0 || recorder.isRecording)
+                Button { go(1) } label: { Label("Skip", systemImage: "chevron.right") }
+                    .disabled(row == nil || recorder.isRecording)
+                Spacer()
+                Button("Done") { recorder.stop(); player.stop(); dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save and next") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(row == nil || recorder.lastRecording == nil || recorder.isRecording)
+            }
+            Text("Record each word as it's written, in a quiet room, at the same distance from the microphone as the voice recording. Press R to start and stop, Return to save.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(24)
+        .frame(width: 760)
+    }
+
+    private func go(_ n: Int) {
+        player.stop()
+        recorder.discard()
+        message = nil
+        index = max(0, min(rows.count, index + n))
+    }
+
+    private func save() {
+        guard let row, let rec = recorder.lastRecording else { return }
+        player.stop()
+        do {
+            var s = try AudioFileLoader.load(url: rec, targetSampleRate: BatchRunner.sampleRate)
+            s = BatchRunner.tidy(s)
+            guard s.count > BatchRunner.sampleRate / 10 else { message = "That recording was too quiet or too short. Record again."; return }
+            // keep the old clip, never overwrite it
+            let target = BatchRunner.mp3URL(folder, row.id)
+            if FileManager.default.fileExists(atPath: target.path) {
+                let keep = folder.appendingPathComponent("_replaced", isDirectory: true)
+                try FileManager.default.createDirectory(at: keep, withIntermediateDirectories: true)
+                var dest = keep.appendingPathComponent(target.lastPathComponent)
+                var n = 2
+                while FileManager.default.fileExists(atPath: dest.path) {
+                    dest = keep.appendingPathComponent("\(row.id) \(n).mp3"); n += 1
+                }
+                try FileManager.default.moveItem(at: target, to: dest)
+            }
+            try BatchRunner.writeMP3(s, to: target)
+            ReviewNotes.edit(folder) { $0.wrong.remove(row.id); $0.rerecorded.insert(row.id) }
+            done.insert(row.id)
+            message = "Saved \(row.id) “\(row.text)”."
+            recorder.discard()
+            index += 1
+        } catch {
+            message = "Couldn't save: \(error.localizedDescription)"
         }
     }
 }

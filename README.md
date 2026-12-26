@@ -11,6 +11,7 @@ For lists such as the Berfau vocal dictionary. Choose a CSV with the columns `id
 - Progress shows done / total, seconds per clip and the time left. Each run leaves `_batch_log_<time>.csv` in the folder.
 - "Test: only the first 50 rows" is on by default; turn it off for the whole list.
 - Pause waits for the current clip and keeps the model loaded; Resume carries straight on. Stop ends the run (Carry on later skips what's made).
+- Mac app, Review page: filter the list's clips (all / retried for static / marked wrong / re-recorded), Play all with Mark wrong (W), tick boxes, and *Re-record marked words…* (record each word by hand; the old clip moves to `_replaced`). Notes are kept in `_review.json` beside the clips.
 - Mac app: Play all plays every finished clip in list order (from a chosen id, with an optional gap), with Previous / Next / Stop.
 - Every clip is checked for static (YIN pitch test: speech has a voice pitch, hiss doesn't). OmniVoice is deterministic, so a static word is retried with a full stop, a fixed 1.8 / 2.4 s length, then more quality steps. The Mac's *Find static…* sets aside finished clips that are static (into `_static`) so Carry on remakes them.
 - Each clip has the silence trimmed from its ends (60 ms kept) and is levelled to about -1 dB.
