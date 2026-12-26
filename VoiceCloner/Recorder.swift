@@ -38,10 +38,12 @@ final class Recorder: NSObject, ObservableObject {
     }
 
     private func beginRecording(url: URL) {
-        let session = AVAudioSession.sharedInstance()
         do {
+            #if os(iOS)
+            let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try session.setActive(true)
+            #endif
             try? FileManager.default.removeItem(at: url)
             let settings: [String: Any] = [
                 AVFormatIDKey: kAudioFormatLinearPCM,
@@ -85,6 +87,8 @@ final class Recorder: NSObject, ObservableObject {
         recorder = nil
         isRecording = false
         level = 0
+        #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        #endif
     }
 }

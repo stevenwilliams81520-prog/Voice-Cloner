@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.stevenwilliams
   deploymentTarget:
     iOS: "18.0"
+    macOS: "14.0"
 
 packages:
   SpeechSwift:
@@ -57,6 +58,57 @@ targets:
         product: OmniVoiceTTS
       - package: SpeechSwift
         product: OmnilingualASR
+      - package: SpeechSwift
+        product: AudioCommon
+      - package: MLXSwift
+        product: MLX
+
+  # Voice Cloner for Mac: Batch and Voices in a proper Mac window. Shares the engine,
+  # voice store, batch and MP3 code with the iPhone app. Not sandboxed (personal use),
+  # so it can save into any folder; its own files live in ~/Documents/Voice Cloner.
+  VoiceClonerMac:
+    type: application
+    platform: macOS
+    scheme: {}
+    sources:
+      - VoiceClonerMac
+      - VoiceCloner/CloneEngine.swift
+      - VoiceCloner/VoiceStore.swift
+      - VoiceCloner/ABVoice.swift
+      - VoiceCloner/Scripts.swift
+      - VoiceCloner/Recorder.swift
+      - VoiceCloner/Player.swift
+      - VoiceCloner/ScreenAwake.swift
+      - VoiceCloner/BatchCore.swift
+      - VoiceCloner/statements.json
+      - VoiceCloner/omnivoice_languages.json
+      - path: VoiceCloner/LAME
+        excludes: ["*.txt"]
+    info:
+      path: VoiceClonerMac/Info.plist
+      properties:
+        CFBundleDisplayName: Voice Cloner
+        CFBundleShortVersionString: "1.0"
+        LSApplicationCategoryType: public.app-category.productivity
+        NSMicrophoneUsageDescription: "Voice Cloner records you reading a short statement so it can speak new text in your voice. Recordings stay on this Mac."
+    settings:
+      PRODUCT_NAME: Voice Cloner
+      PRODUCT_BUNDLE_IDENTIFIER: com.stevenwilliams.voicecloner.mac
+      SWIFT_VERSION: "5.0"
+      CODE_SIGN_STYLE: Automatic
+      CODE_SIGN_IDENTITY: "-"
+      ENABLE_HARDENED_RUNTIME: NO
+      ENABLE_APP_SANDBOX: NO
+      OTHER_LDFLAGS: ["-Wl,-undefined,dynamic_lookup"]
+      SWIFT_OBJC_BRIDGING_HEADER: VoiceCloner/LAME/VoiceCloner-Bridging-Header.h
+      HEADER_SEARCH_PATHS: ["$(SRCROOT)/VoiceCloner/LAME", "$(SRCROOT)/VoiceCloner/LAME/include", "$(SRCROOT)/VoiceCloner/LAME/libmp3lame"]
+      GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "HAVE_CONFIG_H=1"]
+      GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+    dependencies:
+      - package: SpeechSwift
+        product: ChatterboxTTS
+      - package: SpeechSwift
+        product: OmniVoiceTTS
       - package: SpeechSwift
         product: AudioCommon
       - package: MLXSwift

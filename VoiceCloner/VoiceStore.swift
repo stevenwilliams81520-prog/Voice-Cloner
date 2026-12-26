@@ -118,7 +118,13 @@ final class VoiceStore: ObservableObject {
     let voiceFilesDir: URL
 
     init() {
+        #if os(macOS)
+        // The Mac app isn't sandboxed, so keep its folders together: ~/Documents/Voice Cloner
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Voice Cloner", isDirectory: true)
+        #else
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #endif
         voicesDir = docs.appendingPathComponent("Voices", isDirectory: true)
         clipsDir = docs.appendingPathComponent("Clips", isDirectory: true)
         voiceFilesDir = docs.appendingPathComponent("Voice files", isDirectory: true)

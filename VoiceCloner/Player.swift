@@ -11,8 +11,10 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if playingURL == url { stop(); return }
         stop()
         do {
+            #if os(iOS)
             try AVAudioSession.sharedInstance().setCategory(.playback)
             try AVAudioSession.sharedInstance().setActive(true)
+            #endif
             let p = try AVAudioPlayer(contentsOf: url)
             p.delegate = self
             p.play()
