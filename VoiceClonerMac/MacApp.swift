@@ -341,12 +341,27 @@ struct MacBatchView: View {
     private var playAllBar: some View {
         HStack(spacing: 10) {
             if queue.isPlaying {
-                Button { queue.previous() } label: { Image(systemName: "backward.fill") }.help("Previous clip")
-                Button { queue.stop() } label: { Label("Stop", systemImage: "stop.fill") }
-                Button { queue.next() } label: { Image(systemName: "forward.fill") }.help("Next clip")
+                Button { queue.previous() } label: { Image(systemName: "backward.fill") }
+                    .help("Previous word (←)")
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button { queue.isPaused ? queue.resume() : queue.pause() } label: {
+                    Label(queue.isPaused ? "Resume" : "Pause", systemImage: queue.isPaused ? "play.fill" : "pause.fill")
+                        .frame(minWidth: 80)
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Pause / resume (space)")
+                .keyboardShortcut(.space, modifiers: [])
+                Button { queue.replay() } label: { Image(systemName: "arrow.counterclockwise") }
+                    .help("Play this word again")
+                Button { queue.next() } label: { Image(systemName: "forward.fill") }
+                    .help("Next word (→)")
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+                Button { queue.stop() } label: { Image(systemName: "stop.fill") }.help("Stop playing")
                 if let c = queue.current {
-                    Text("Playing \(queue.index + 1) of \(queue.items.count):  \(c.id)  “\(c.text)”")
+                    Text("\(queue.isPaused ? "Paused at" : "Playing") \(queue.index + 1) of \(queue.items.count):  \(c.id)  “\(c.text)”")
+                        .font(.headline)
                         .lineLimit(1).monospacedDigit()
+                        .textSelection(.enabled)
                 }
             } else {
                 Button {
@@ -612,7 +627,11 @@ final class ClipQueue: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var items: [Item] = []
     @Published private(set) var index = 0
     @Published private(set) var isPlaying = false
+    /// Paused: nothing moves on by itself. ⏮ / ⏭ / ↺ still play a word, then it waits again.
+    @Published private(set) var isPaused = false
     @Published var gap: Double = 0.5
+    /// The current word has finished (we're in the gap before the next one).
+    private var finishedCurrent = false
     private var player: AVAudioPlayer?
     private var pending: Task<Void, Never>?
 
@@ -623,6 +642,7 @@ final class ClipQueue: NSObject, ObservableObject, AVAudioPlayerDelegate {
         stop()
         guard !list.isEmpty else { return }
         items = list
+        isPaused = false
         let start = from.trimmingCharacters(in: .whitespaces)
         index = start.isEmpty ? 0 : (list.firstIndex { $0.id >= start } ?? 0)
         isPlaying = true
@@ -631,11 +651,31 @@ final class ClipQueue: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func next() { guard isPlaying else { return }; advance(by: 1) }
     func previous() { guard isPlaying else { return }; advance(by: -1) }
+    func replay() { guard isPlaying else { return }; advance(by: 0) }
+
+    func pause() {
+        guard isPlaying, !isPaused else { return }
+        pending?.cancel(); pending = nil
+        player?.pause()
+        isPaused = true
+    }
+
+    /// Carries on: finishes the word if it was paused part-way, otherwise goes on to the next.
+    func resume() {
+        guard isPlaying, isPaused else { return }
+        isPaused = false
+        if !finishedCurrent, let p = player, p.currentTime > 0, p.currentTime < p.duration {
+            p.play()
+        } else {
+            advance(by: 1)
+        }
+    }
 
     func stop() {
         pending?.cancel(); pending = nil
         player?.stop(); player = nil
         isPlaying = false
+        isPaused = false
     }
 
     private func advance(by n: Int) {
@@ -647,6 +687,7 @@ final class ClipQueue: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func playCurrent() {
         guard isPlaying, items.indices.contains(index) else { stop(); return }
+        finishedCurrent = false
         do {
             let p = try AVAudioPlayer(contentsOf: items[index].url)
             p.delegate = self
@@ -660,6 +701,8 @@ final class ClipQueue: NSObject, ObservableObject, AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
             guard self.isPlaying, p === self.player else { return }
+            self.finishedCurrent = true
+            if self.isPaused { return }      // paused: wait here until Resume
             let wait = self.gap
             self.pending = Task { @MainActor in
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
