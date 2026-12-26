@@ -145,6 +145,22 @@ final class BatchRunner: ObservableObject {
         rows.reduce(0) { $0 + (exists(folder, $1.id) ? 1 : 0) }
     }
 
+    /// Start again without losing anything: the folder of clips made so far is renamed
+    /// "<name> (before 26 Dec 2026 14.30)" beside it, so the next run makes every clip afresh.
+    nonisolated static func setAside(_ folder: URL) throws -> URL {
+        let f = DateFormatter()
+        f.dateFormat = "d MMM yyyy HH.mm"
+        let base = "\(folder.lastPathComponent) (before \(f.string(from: Date())))"
+        var dest = folder.deletingLastPathComponent().appendingPathComponent(base, isDirectory: true)
+        var n = 2
+        while FileManager.default.fileExists(atPath: dest.path) {
+            dest = folder.deletingLastPathComponent().appendingPathComponent("\(base) \(n)", isDirectory: true)
+            n += 1
+        }
+        try FileManager.default.moveItem(at: folder, to: dest)
+        return dest
+    }
+
     func stop() { if isRunning { stopRequested = true; isPaused = false } }
     func pause() { if isRunning && !stopRequested { isPaused = true } }
     func resume() { isPaused = false }

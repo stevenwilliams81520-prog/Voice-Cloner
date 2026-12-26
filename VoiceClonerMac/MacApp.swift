@@ -102,6 +102,7 @@ struct MacBatchView: View {
     @State private var existingCount = 0
     @State private var error: String?
     @StateObject private var queue = ClipQueue()
+    @State private var confirmRestart = false
     @State private var startID = ""
 
     private static let testRows = 50
@@ -128,6 +129,11 @@ struct MacBatchView: View {
         }
         .onChange(of: runner.isRunning) { _, running in if !running { refreshCount() } }
         .onChange(of: runner.made) { _, _ in refreshCount() }
+        .confirmationDialog("Start \(list?.name ?? "this list") again?", isPresented: $confirmRestart, titleVisibility: .visible) {
+            Button("Start again") { restart() }
+        } message: {
+            Text("The \(existingCount) clips made so far aren't deleted: their folder is renamed “\(list?.name ?? "") (before …)” and kept beside the new one. Then choose the voice and press Start.")
+        }
         .onDisappear { queue.stop() }
     }
 
@@ -144,7 +150,15 @@ struct MacBatchView: View {
                 }
                 if let list {
                     LabeledContent("Rows", value: "\(list.rows.count)")
-                    LabeledContent("Already made", value: "\(existingCount) of \(list.rows.count)")
+                    LabeledContent("Already made") {
+                        HStack {
+                            Text("\(existingCount) of \(list.rows.count)")
+                            if existingCount > 0 {
+                                Button("Start again…") { confirmRestart = true }
+                                    .help("Make every clip afresh, e.g. with a different voice. The clips made so far are kept in a renamed folder.")
+                            }
+                        }
+                    }
                     Text("Starts with " + list.rows.prefix(3).map { "\($0.id) “\($0.text)”" }.joined(separator: ", "))
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -365,6 +379,19 @@ struct MacBatchView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private func restart() {
+        guard let list else { return }
+        queue.stop(); player.stop()
+        do {
+            let old = try BatchRunner.setAside(outFolder(list))
+            runner.lastMessage = "Started again. The earlier clips are in “\(old.lastPathComponent)”."
+            error = nil
+        } catch {
+            self.error = "Couldn't rename the folder: \(error.localizedDescription)"
+        }
+        refreshCount()
     }
 
     private func refreshCount() {
