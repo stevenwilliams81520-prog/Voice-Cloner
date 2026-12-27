@@ -421,6 +421,7 @@ struct PlayAllBar: View {
     var isMarked: ((String) -> Bool)? = nil
     var toggleMark: ((String) -> Void)? = nil
     var onStart: () -> Void = {}
+    var onTrim: ((String) -> Void)? = nil
     @State private var startID = ""
     @State private var marks = 0     // redraws the Mark button after a change
 
@@ -453,6 +454,11 @@ struct PlayAllBar: View {
                         .help("Tick this word as wrong, to re-record it (W)")
                         .keyboardShortcut("w", modifiers: [])
                         .id(marks)
+                    }
+                    if let onTrim, queue.isPaused {
+                        Button { onTrim(c.id) } label: { Label("Trim…", systemImage: "scissors") }
+                            .help("Trim this word's clip (T)")
+                            .keyboardShortcut("t", modifiers: [])
                     }
                     Text("\(queue.isPaused ? "Paused at" : "Playing") \(queue.index + 1) of \(queue.items.count):  \(c.id)  “\(c.text)”")
                         .font(.headline)
@@ -502,6 +508,7 @@ struct MacReviewView: View {
     @State private var finished: Set<String> = []
     @State private var filter = Filter.all
     @State private var rerecording = false
+    @State private var trimming: BatchList.Row?
     @State private var error: String?
 
     enum Filter: String, CaseIterable, Identifiable {
@@ -546,7 +553,8 @@ struct MacReviewView: View {
                            items: { rows.map { ClipQueue.Item(id: $0.id, text: $0.text, url: BatchRunner.mp3URL(folder, $0.id)) } },
                            isMarked: { notes.wrong.contains($0) },
                            toggleMark: { toggleWrong($0) },
-                           onStart: { player.stop() })
+                           onStart: { player.stop() },
+                           onTrim: { id in trimming = list.rows.first { $0.id == id } })
 
                 Table(rows) {
                     TableColumn("Wrong") { r in
@@ -560,18 +568,24 @@ struct MacReviewView: View {
                     TableColumn("Notes") { r in
                         Text([notes.retried.contains(r.id) ? "retried" : nil,
                               notes.tries[r.id].map { "tried again ×\($0)" },
-                              notes.rerecorded.contains(r.id) ? "re-recorded" : nil].compactMap { $0 }.joined(separator: ", "))
+                              notes.rerecorded.contains(r.id) ? "re-recorded" : nil,
+                              notes.trimmed.contains(r.id) ? "trimmed" : nil].compactMap { $0 }.joined(separator: ", "))
                             .foregroundStyle(.secondary)
                     }
                     .width(min: 80, ideal: 130)
                     TableColumn("") { r in
                         let url = BatchRunner.mp3URL(folder, r.id)
-                        Button { queue.stop(); player.toggle(url) } label: {
-                            Image(systemName: player.playingURL == url ? "stop.fill" : "play.fill")
+                        HStack(spacing: 12) {
+                            Button { queue.stop(); player.toggle(url) } label: {
+                                Image(systemName: player.playingURL == url ? "stop.fill" : "play.fill")
+                            }
+                            .help("Play")
+                            Button { queue.stop(); player.stop(); trimming = r } label: { Image(systemName: "scissors") }
+                                .help("Trim this clip (cut static at the start or end)")
                         }
                         .buttonStyle(.borderless)
                     }
-                    .width(30)
+                    .width(56)
                 }
 
                 if runner.isRunning {
@@ -617,8 +631,11 @@ struct MacReviewView: View {
         .onAppear { reload() }
         .onDisappear { queue.stop() }
         .onChange(of: runner.isRunning) { _, running in if !running { reload() } }
+        .sheet(item: $trimming, onDismiss: reload) { r in
+            if let folder { MacTrimSheet(row: r, folder: folder) }
+        }
         .sheet(isPresented: $rerecording, onDismiss: reload) {
-            if let folder { MacRerecordSheet(rows: wrongRows, folder: folder) }
+            if let folder { MacRerecordSheet(rows: wrongRows, folder: folder, voice: voice) }
         }
     }
 
@@ -659,19 +676,27 @@ struct MacReviewView: View {
     }
 }
 
-/// Goes through the marked words one at a time: record the word, listen, save in place of the clip.
+/// Goes through the marked words one at a time: say the word yourself, optionally turned into
+/// the batch voice (e.g. Lucy's), listen, then save it in place of the clip.
 struct MacRerecordSheet: View {
     let rows: [BatchList.Row]
     let folder: URL
+    let voice: Voice?                 // the batch voice to turn recordings into
     @EnvironmentObject var player: Player
+    @EnvironmentObject var engine: CloneEngine
     @Environment(\.dismiss) private var dismiss
     @StateObject private var recorder = Recorder()
+    @AppStorage("rerecordConvert") private var convert = true
     @State private var index = 0
     @State private var done: Set<String> = []
     @State private var message: String?
+    @State private var result: [Float]?        // what Save will write (converted or as recorded)
+    @State private var resultURL: URL?
+    @State private var working = false
 
     private var row: BatchList.Row? { rows.indices.contains(index) ? rows[index] : nil }
     private static let recURL = FileManager.default.temporaryDirectory.appendingPathComponent("rerecord.wav")
+    private var converting: Bool { convert && voice != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -689,6 +714,12 @@ struct MacRerecordSheet: View {
                 .padding(.vertical, 24)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
 
+                Toggle(isOn: $convert) {
+                    Text(voice.map { "Turn my recording into \($0.displayName)'s voice" } ?? "Turn my recording into the batch voice (choose one on the Batch page)")
+                }
+                .disabled(voice == nil || recorder.isRecording || working)
+                .onChange(of: convert) { _, _ in Task { await prepare() } }
+
                 HStack(spacing: 14) {
                     let old = BatchRunner.mp3URL(folder, row.id)
                     Button { player.toggle(old) } label: {
@@ -698,7 +729,13 @@ struct MacRerecordSheet: View {
                     Spacer()
                     Button {
                         player.stop()
-                        recorder.isRecording ? recorder.stop() : recorder.start(to: Self.recURL)
+                        if recorder.isRecording {
+                            recorder.stop()
+                            Task { await prepare() }
+                        } else {
+                            result = nil; resultURL = nil; message = nil
+                            recorder.start(to: Self.recURL)
+                        }
                     } label: {
                         Label(recorder.isRecording ? "Stop" : (recorder.lastRecording == nil ? "Record" : "Record again"),
                               systemImage: recorder.isRecording ? "stop.fill" : "mic.fill")
@@ -708,11 +745,25 @@ struct MacRerecordSheet: View {
                     .tint(.red)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut("r", modifiers: [])
-                    ProgressView(value: Double(recorder.level)).frame(width: 120).opacity(recorder.isRecording ? 1 : 0.3)
+                    .disabled(working)
+                    ProgressView(value: Double(recorder.level)).frame(width: 110).opacity(recorder.isRecording ? 1 : 0.3)
                     Text(String(format: "%.1f s", recorder.elapsed)).monospacedDigit().foregroundStyle(.secondary)
-                    if let rec = recorder.lastRecording, !recorder.isRecording {
-                        Button { player.toggle(rec) } label: {
-                            Label(player.playingURL == rec ? "Stop" : "Listen back", systemImage: "play.fill")
+                }
+                HStack(spacing: 14) {
+                    if working {
+                        ProgressView().controlSize(.small)
+                        Text(engine.state.loadingText ?? "Turning it into \(voice?.displayName ?? "the voice")…")
+                            .foregroundStyle(.secondary)
+                    } else if let url = resultURL {
+                        Button { player.toggle(url) } label: {
+                            Label(player.playingURL == url ? "Stop" : (converting ? "Listen (in \(voice?.name ?? "the") voice)" : "Listen back"),
+                                  systemImage: "play.fill")
+                        }
+                        .keyboardShortcut("l", modifiers: [])
+                        if converting, let rec = recorder.lastRecording {
+                            Button { player.toggle(rec) } label: {
+                                Label(player.playingURL == rec ? "Stop" : "Hear what I recorded", systemImage: "person.wave.2")
+                            }
                         }
                     }
                 }
@@ -726,47 +777,218 @@ struct MacRerecordSheet: View {
             if let message { Text(message).foregroundStyle(.secondary) }
             HStack {
                 Button { go(-1) } label: { Label("Previous", systemImage: "chevron.left") }
-                    .disabled(index == 0 || recorder.isRecording)
+                    .disabled(index == 0 || recorder.isRecording || working)
                 Button { go(1) } label: { Label("Skip", systemImage: "chevron.right") }
-                    .disabled(row == nil || recorder.isRecording)
+                    .disabled(row == nil || recorder.isRecording || working)
                 Spacer()
                 Button("Done") { recorder.stop(); player.stop(); dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(working)
                 Button("Save and next") { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(row == nil || recorder.lastRecording == nil || recorder.isRecording)
+                    .disabled(row == nil || result == nil || recorder.isRecording || working)
             }
-            Text("Record each word as it's written, in a quiet room, at the same distance from the microphone as the voice recording. Press R to start and stop, Return to save.")
+            Text("Say the word clearly, the way it should sound. With the switch on, the voice converter keeps your pronunciation and gives it \(voice?.name ?? "the batch voice")'s voice (the first time downloads the converter, about 1 GB). R records / stops, L listens, Return saves.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(24)
-        .frame(width: 760)
+        .frame(width: 780)
+    }
+
+    /// Makes what Save will write: the recording trimmed and levelled, converted if switched on.
+    private func prepare() async {
+        guard let rec = recorder.lastRecording, !recorder.isRecording else { return }
+        result = nil; resultURL = nil; message = nil
+        do {
+            var s = try AudioFileLoader.load(url: rec, targetSampleRate: BatchRunner.sampleRate)
+            s = BatchRunner.tidy(s)
+            guard s.count > BatchRunner.sampleRate / 10 else { message = "That recording was too quiet or too short. Record again."; return }
+            if converting, let voice {
+                working = true
+                defer { working = false }
+                s = BatchRunner.tidy(try await engine.convert(s, into: voice))
+            }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("rerecord-result-\(UUID().uuidString.prefix(6)).wav")
+            try WAVWriter.write(samples: s, sampleRate: BatchRunner.sampleRate, to: url)
+            result = s; resultURL = url
+            player.toggle(url)              // play it straight away
+        } catch {
+            working = false
+            message = "Couldn't make it: \(error.localizedDescription)"
+        }
     }
 
     private func go(_ n: Int) {
         player.stop()
         recorder.discard()
-        message = nil
+        result = nil; resultURL = nil; message = nil
         index = max(0, min(rows.count, index + n))
     }
 
     private func save() {
-        guard let row, let rec = recorder.lastRecording else { return }
+        guard let row, let s = result else { return }
         player.stop()
         do {
-            var s = try AudioFileLoader.load(url: rec, targetSampleRate: BatchRunner.sampleRate)
-            s = BatchRunner.tidy(s)
-            guard s.count > BatchRunner.sampleRate / 10 else { message = "That recording was too quiet or too short. Record again."; return }
-            // keep the old clip, never overwrite it
-            let target = BatchRunner.mp3URL(folder, row.id)
-            try BatchRunner.setOldClipAside(folder, row.id)
-            try BatchRunner.writeMP3(s, to: target)
+            try BatchRunner.setOldClipAside(folder, row.id)     // the old clip is kept in _replaced
+            try BatchRunner.writeMP3(s, to: BatchRunner.mp3URL(folder, row.id))
             ReviewNotes.edit(folder) { $0.wrong.remove(row.id); $0.rerecorded.insert(row.id) }
             done.insert(row.id)
             message = "Saved \(row.id) “\(row.text)”."
             recorder.discard()
+            result = nil; resultURL = nil
             index += 1
+        } catch {
+            message = "Couldn't save: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// Trim one clip: drag the start and end handles (or Auto to cut static at the start), listen, save.
+struct MacTrimSheet: View {
+    let row: BatchList.Row
+    let folder: URL
+    @EnvironmentObject var player: Player
+    @Environment(\.dismiss) private var dismiss
+    @State private var samples: [Float] = []
+    @State private var start = 0
+    @State private var end = 0
+    @State private var message: String?
+    @State private var previewURL: URL?
+    @State private var dragging: Bool?          // true = start handle, false = end handle
+
+    private let sr = BatchRunner.sampleRate
+    private var url: URL { BatchRunner.mp3URL(folder, row.id) }
+    private func secs(_ n: Int) -> String { String(format: "%.2f s", Double(n) / Double(sr)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Trim “\(row.text)”").font(.title2.bold())
+                Text("id \(row.id)").foregroundStyle(.secondary)
+                Spacer()
+                Text("Keeping \(secs(start)) – \(secs(end)) (\(secs(end - start)) of \(secs(samples.count)))")
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }
+            GeometryReader { geo in
+                let w = max(1, geo.size.width), total = max(1, samples.count)
+                let xs = w * CGFloat(start) / CGFloat(total), xe = w * CGFloat(end) / CGFloat(total)
+                ZStack(alignment: .topLeading) {
+                    Canvas { ctx, size in
+                        guard !samples.isEmpty else { return }
+                        let mid = size.height / 2, cols = Int(size.width)
+                        let per = max(1, samples.count / max(1, cols))
+                        let peak = max(0.01, samples.reduce(Float(0)) { max($0, abs($1)) })
+                        var path = Path()
+                        for c in 0..<cols {
+                            let a = c * samples.count / cols, b = min(samples.count, a + per)
+                            var lo: Float = 0, hi: Float = 0
+                            var i = a
+                            while i < b { lo = min(lo, samples[i]); hi = max(hi, samples[i]); i += 1 }
+                            let y1 = mid - CGFloat(hi / peak) * mid * 0.92, y2 = mid - CGFloat(lo / peak) * mid * 0.92
+                            path.addRect(CGRect(x: CGFloat(c), y: y1, width: 1, height: max(1, y2 - y1)))
+                        }
+                        ctx.fill(path, with: .color(.primary))
+                    }
+                    // cut parts dimmed
+                    Rectangle().fill(Color.black.opacity(0.45)).frame(width: max(0, xs))
+                    Rectangle().fill(Color.black.opacity(0.45)).frame(width: max(0, w - xe)).offset(x: xe)
+                    // handles
+                    Rectangle().fill(Color.accentColor).frame(width: 3).offset(x: xs - 1.5)
+                    Rectangle().fill(Color.accentColor).frame(width: 3).offset(x: xe - 1.5)
+                    if let ph = playheadX(w) {
+                        Rectangle().fill(Color.red).frame(width: 2).offset(x: ph)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                    let pos = Int(max(0, min(1, g.location.x / w)) * CGFloat(total))
+                    if dragging == nil { dragging = abs(g.startLocation.x - xs) <= abs(g.startLocation.x - xe) }
+                    if dragging == true { start = min(pos, end - sr / 20) } else { end = max(pos, start + sr / 20) }
+                    start = max(0, start); end = min(samples.count, end)
+                    previewURL = nil
+                }.onEnded { _ in dragging = nil })
+            }
+            .frame(height: 200)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            HStack(spacing: 10) {
+                Button { playKept() } label: {
+                    Label(previewURL != nil && player.playingURL == previewURL ? "Stop" : "Play what's kept", systemImage: "play.fill")
+                }
+                .keyboardShortcut(.space, modifiers: [])
+                Button { player.toggle(url) } label: { Label(player.playingURL == url ? "Stop" : "Play the whole clip", systemImage: "speaker.wave.2") }
+                Spacer()
+                Button { autoTrim() } label: { Label("Auto: cut static at start and end", systemImage: "wand.and.stars") }
+                Button("Reset") { start = 0; end = samples.count; previewURL = nil }
+            }
+            if let message { Text(message).foregroundStyle(.secondary) }
+            HStack {
+                Text("Drag the blue lines (the nearest one moves). Darkened parts are cut. The old clip is kept in _replaced.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel") { player.stop(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(samples.isEmpty || (start == 0 && end == samples.count))
+            }
+        }
+        .padding(24)
+        .frame(width: 820)
+        .onAppear(perform: load)
+    }
+
+    private func playheadX(_ w: CGFloat) -> CGFloat? { nil }
+
+    private func load() {
+        do {
+            samples = try AudioFileLoader.load(url: url, targetSampleRate: sr)
+            start = 0; end = samples.count
+            if let r = NoiseCheck.voicedRange(samples), r.lowerBound > sr * 12 / 100 || samples.count - r.upperBound > sr * 25 / 100 {
+                message = "This clip seems to have \(r.lowerBound > sr * 12 / 100 ? "static at the start" : "a long tail"): try Auto."
+            }
+        } catch {
+            message = "Couldn't open the clip: \(error.localizedDescription)"
+        }
+    }
+
+    private func autoTrim() {
+        guard let r = NoiseCheck.voicedRange(samples) else { message = "Couldn't find the word in this clip."; return }
+        start = r.lowerBound; end = r.upperBound; previewURL = nil
+        message = "Keeping \(secs(start)) – \(secs(end)). Play it to check, then Save."
+        playKept()
+    }
+
+    /// The kept part with very short fades, so the cut doesn't click.
+    private func kept() -> [Float] {
+        var k = Array(samples[start..<end])
+        let n = min(sr * 8 / 1000, k.count / 2)
+        for i in 0..<n {
+            let g = Float(i) / Float(n)
+            k[i] *= g
+            k[k.count - 1 - i] *= g
+        }
+        return k
+    }
+
+    private func playKept() {
+        if let u = previewURL, player.playingURL == u { player.stop(); return }
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("trim-\(UUID().uuidString.prefix(6)).wav")
+        guard (try? WAVWriter.write(samples: kept(), sampleRate: sr, to: u)) != nil else { return }
+        previewURL = u
+        player.toggle(u)
+    }
+
+    private func save() {
+        player.stop()
+        do {
+            let k = kept()
+            try BatchRunner.setOldClipAside(folder, row.id)
+            try BatchRunner.writeMP3(k, to: url)
+            ReviewNotes.edit(folder) { $0.wrong.remove(row.id); $0.trimmed.insert(row.id) }
+            dismiss()
         } catch {
             message = "Couldn't save: \(error.localizedDescription)"
         }

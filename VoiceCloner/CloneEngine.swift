@@ -230,6 +230,22 @@ final class CloneEngine: ObservableObject {
         return audio
     }
 
+    /// Turns a recording of anyone into `target`'s voice, keeping how the word was said
+    /// (Chatterbox's voice converter). Used to fix a mispronounced word: say it yourself,
+    /// and it comes out in the batch voice.
+    func convert(_ source24k: [Float], into target: Voice) async throws -> [Float] {
+        await load(.chatterbox)                      // unloads OmniVoice first
+        guard isReady(.chatterbox), let cbBox = box else { throw CloneError.notReady }
+        let ref = try AudioFileLoader.load(url: target.url, targetSampleRate: 24000)
+        state = .converting(part: 1, of: 1)
+        defer { state = .ready }
+        let out = try await Task.detached(priority: .userInitiated) { () throws -> [Float] in
+            guard let m = cbBox.chatterbox else { throw CloneError.notReady }
+            return Self.convertVoice(model: m, source24k: source24k, targetRef24k: ref)
+        }.value
+        return out
+    }
+
     /// Native-accent mode, for languages you don't speak:
     ///  1. OmniVoice speaks the text cloning a NATIVE speaker's clip (correct pronunciation).
     ///  2. Chatterbox's voice converter (its S3Gen half) swaps that voice for yours.
@@ -356,4 +372,12 @@ final class ModelBox: @unchecked Sendable {
     let omnivoice: OmniVoiceTTSModel?
     init(chatterbox: ChatterboxTTSModel) { self.chatterbox = chatterbox; self.omnivoice = nil }
     init(omnivoice: OmniVoiceTTSModel) { self.omnivoice = omnivoice; self.chatterbox = nil }
+}
+
+extension CloneEngine.State {
+    /// "Downloading … 40%" while a model loads, otherwise nil.
+    var loadingText: String? {
+        if case .loading(let p, let msg) = self { return "\(msg) \(Int(p * 100))%" }
+        return nil
+    }
 }

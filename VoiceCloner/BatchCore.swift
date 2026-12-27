@@ -425,22 +425,24 @@ enum BatchError: LocalizedError {
 /// Tells a spoken word from static / hiss: real voiced speech has a steady pitch (found with YIN),
 /// noise doesn't. Tested on static from OmniVoice, white / pink / brown noise and spoken words.
 enum NoiseCheck {
-    /// Share (0...1) of the clip's loud 40 ms frames that have a voice-like pitch. Static ≈ 0, speech ≈ 0.8–1.
-    static func pitchedFraction(_ s: [Float], sampleRate: Int = 24000) -> Double {
+    struct Frame { let start: Int; let loud: Bool; let pitched: Bool }   // start in input samples
+
+    /// 40 ms frames every 20 ms: is each one loud, and does it have a voice-like pitch (YIN)?
+    static func frames(_ s: [Float], sampleRate: Int = 24000) -> [Frame] {
         let n = s.count / 2
-        guard n > 0 else { return 0 }
+        guard n > 0 else { return [] }
         // half the sample rate is plenty for pitch, and four times quicker
         var x = [Float](repeating: 0, count: n)
         for i in 0..<n { x[i] = (s[2 * i] + s[2 * i + 1]) * 0.5 }
         let r = sampleRate / 2
         let win = r * 40 / 1000, hop = r * 20 / 1000, w = win / 2
         let tmin = r / 400, tmax = r / 70          // 70–400 Hz voices
-        guard x.count > win, w + tmax <= win else { return 0 }
+        guard x.count > win, w + tmax <= win else { return [] }
         var starts: [Int] = []
         var i = 0
         while i + win < x.count { starts.append(i); i += hop }
-        guard !starts.isEmpty else { return 0 }
-        var loud = 0, pitched = 0
+        guard !starts.isEmpty else { return [] }
+        var out: [Frame] = []
         x.withUnsafeBufferPointer { xp in
             guard let base = xp.baseAddress else { return }
             var rms = [Float](repeating: 0, count: starts.count)
@@ -451,12 +453,14 @@ enum NoiseCheck {
             }
             let th = max((rms.max() ?? 0) * 0.15, 0.005)
             var d = [Float](repeating: 0, count: tmax + 1)
-            for (k, st) in starts.enumerated() where rms[k] > th {
-                loud += 1
+            for (k, st) in starts.enumerated() {
+                guard rms[k] > th else { out.append(Frame(start: st * 2, loud: false, pitched: false)); continue }
                 let f = base + st
                 var zc = 0
                 for j in 1..<win where (f[j] >= 0) != (f[j - 1] >= 0) { zc += 1 }
-                if Double(zc) / Double(win - 1) >= 0.3 { continue }      // clearly unvoiced
+                if Double(zc) / Double(win - 1) >= 0.3 {          // clearly unvoiced
+                    out.append(Frame(start: st * 2, loud: true, pitched: false)); continue
+                }
                 var e0: Float = 0
                 vDSP_svesq(f, 1, &e0, vDSP_Length(w))
                 var et = e0
@@ -472,13 +476,33 @@ enum NoiseCheck {
                     let dn = cum > 1e-12 ? d[t] * Float(t) / cum : 1
                     if t >= tmin && dn < best { best = dn }
                 }
-                if best < 0.25 { pitched += 1 }
+                out.append(Frame(start: st * 2, loud: true, pitched: best < 0.25))
             }
         }
-        return loud > 0 ? Double(pitched) / Double(loud) : 0
+        return out
+    }
+
+    /// Share (0...1) of the clip's loud frames that have a voice-like pitch. Static ≈ 0, speech ≈ 0.8–1.
+    static func pitchedFraction(_ s: [Float], sampleRate: Int = 24000) -> Double {
+        let f = frames(s, sampleRate: sampleRate).filter(\.loud)
+        return f.isEmpty ? 0 : Double(f.filter(\.pitched).count) / Double(f.count)
     }
 
     static func isStatic(_ s: [Float]) -> Bool { pitchedFraction(s) < 0.2 }
+
+    /// Where the voice is: from a little before its first pitched frame (so a starting consonant
+    /// like c / p / s is kept) to a little after its last. Static before or after is left out.
+    static func voicedRange(_ s: [Float], sampleRate: Int = 24000) -> Range<Int>? {
+        let f = frames(s, sampleRate: sampleRate)
+        // need two pitched frames in a row, so a lone blip in the static isn't taken for the word
+        var first: Int?
+        for k in 0..<max(0, f.count - 1) where f[k].pitched && f[k + 1].pitched { first = k; break }
+        guard let a = first, let b = f.lastIndex(where: \.pitched) else { return nil }
+        let frameLen = sampleRate * 40 / 1000
+        let lo = max(0, f[a].start - sampleRate * 9 / 100)            // 90 ms before
+        let hi = min(s.count, f[b].start + frameLen + sampleRate * 15 / 100)   // 150 ms after
+        return lo < hi ? lo..<hi : nil
+    }
 }
 
 /// Review notes for a folder of clips, kept beside them in _review.json: which words needed a
@@ -489,8 +513,10 @@ struct ReviewNotes: Codable, Equatable {
     var rerecorded: Set<String> = []
     /// How many times each word has been tried again from Review (each time with different settings).
     var tries: [String: Int] = [:]
+    /// Words whose clip was trimmed by hand.
+    var trimmed: Set<String> = []
 
-    enum CodingKeys: String, CodingKey { case retried, wrong, rerecorded, tries }
+    enum CodingKeys: String, CodingKey { case retried, wrong, rerecorded, tries, trimmed }
     init() {}
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -498,6 +524,7 @@ struct ReviewNotes: Codable, Equatable {
         wrong = try c.decodeIfPresent(Set<String>.self, forKey: .wrong) ?? []
         rerecorded = try c.decodeIfPresent(Set<String>.self, forKey: .rerecorded) ?? []
         tries = try c.decodeIfPresent([String: Int].self, forKey: .tries) ?? [:]
+        trimmed = try c.decodeIfPresent(Set<String>.self, forKey: .trimmed) ?? []
     }
 
     static func url(_ folder: URL) -> URL { folder.appendingPathComponent("_review.json") }
