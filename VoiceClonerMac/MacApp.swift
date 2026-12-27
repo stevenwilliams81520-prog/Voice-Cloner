@@ -117,6 +117,8 @@ struct MacBatchView: View {
     @State private var error: String?
     @StateObject private var queue = ClipQueue()
     @State private var confirmRestart = false
+    @State private var missing: [BatchList.Row] = []
+    @State private var showMissing = false
 
     private static let testRows = 50
     private var voice: Voice? { voices.myVoices.first { $0.id == voiceID } ?? voices.myVoices.first }
@@ -308,6 +310,24 @@ struct MacBatchView: View {
                 if let m = runner.lastMessage {
                     Text(m).foregroundStyle(.secondary).textSelection(.enabled)
                 }
+                if !missing.isEmpty && !runner.isRunning {
+                    Picker("Show", selection: $showMissing) {
+                        Text("This run").tag(false)
+                        Text("Not made (\(missing.count))").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 320)
+                }
+                if showMissing && !missing.isEmpty && !runner.isRunning {
+                    Text("These words have no clip yet. Carry on tries them again with the automatic retries; on the Review page, “Not made” can try them with new settings or let you record them by hand.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Table(missing) {
+                        TableColumn("") { _ in Image(systemName: "xmark.octagon.fill").foregroundStyle(Color.red) }.width(22)
+                        TableColumn("id", value: \.id).width(min: 70, ideal: 90)
+                        TableColumn("Text", value: \.text)
+                    }
+                } else {
                 Table(runner.recent) {
                     TableColumn("") { r in
                         Image(systemName: r.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
@@ -331,6 +351,7 @@ struct MacBatchView: View {
                         }
                     }
                     .width(30)
+                }
                 }
             }
         }
@@ -394,8 +415,10 @@ struct MacBatchView: View {
     }
 
     private func refreshCount() {
-        guard let list else { existingCount = 0; return }
-        existingCount = BatchRunner.countExisting(list.rows, in: outFolder(list))
+        guard let list else { existingCount = 0; missing = []; return }
+        let f = outFolder(list)
+        missing = list.rows.filter { !BatchRunner.exists(f, $0.id) }
+        existingCount = list.rows.count - missing.count
     }
 
     private func start() {
@@ -508,17 +531,21 @@ struct MacReviewView: View {
     @State private var finished: Set<String> = []
     @State private var filter = Filter.all
     @State private var rerecording = false
+    @State private var rerecordRows: [BatchList.Row] = []
     @State private var trimming: BatchList.Row?
+    @State private var search = ""
     @State private var error: String?
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All finished", retried = "Retried (static)", wrong = "Marked wrong", triedAgain = "Tried again", rerecorded = "Re-recorded"
+        case all = "All finished", retried = "Retried (static)", wrong = "Marked wrong", triedAgain = "Tried again", rerecorded = "Re-recorded", notMade = "Not made"
         var id: String { rawValue }
     }
 
     private var folder: URL? { list.map { MacFiles.batchParent(folderPath).appendingPathComponent($0.name, isDirectory: true) } }
 
     private func matches(_ id: String, _ f: Filter) -> Bool {
+        if f == .notMade { return !finished.contains(id) }
+        if f == .wrong { return notes.wrong.contains(id) }
         guard finished.contains(id) else { return false }
         switch f {
         case .all: return true
@@ -526,9 +553,18 @@ struct MacReviewView: View {
         case .wrong: return notes.wrong.contains(id)
         case .triedAgain: return notes.tries[id] != nil
         case .rerecorded: return notes.rerecorded.contains(id)
+        case .notMade, .wrong: return false
         }
     }
-    private var rows: [BatchList.Row] { list?.rows.filter { matches($0.id, filter) } ?? [] }
+    private func matchesSearch(_ r: BatchList.Row) -> Bool {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty || r.text.localizedStandardContains(q) || r.id.hasPrefix(q)
+    }
+    private var rows: [BatchList.Row] { list?.rows.filter { matches($0.id, filter) && matchesSearch($0) } ?? [] }
+    /// Rows the shown list can play (those with a clip).
+    private var playable: [BatchList.Row] { rows.filter { finished.contains($0.id) } }
+    /// What Try again / Re-record work on: the marked words, or on "Not made" every word shown.
+    private var actionRows: [BatchList.Row] { filter == .notMade ? rows : wrongRows }
     private func count(_ f: Filter) -> Int { list?.rows.reduce(0) { $0 + (matches($1.id, f) ? 1 : 0) } ?? 0 }
     private var wrongRows: [BatchList.Row] { list?.rows.filter { matches($0.id, .wrong) } ?? [] }
 
@@ -541,6 +577,17 @@ struct MacReviewView: View {
                     Spacer()
                     Button { reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 }
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search words or ids (e.g. ymlacio or 01234)", text: $search)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 360)
+                        .onChange(of: search) { _, _ in queue.stop() }
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
+                        Text("\(rows.count) found").foregroundStyle(.secondary)
+                    }
+                }
                 Picker("Show", selection: $filter) {
                     ForEach(Filter.allCases) { f in Text("\(f.rawValue) (\(count(f)))").tag(f) }
                 }
@@ -548,9 +595,9 @@ struct MacReviewView: View {
                 .labelsHidden()
                 .onChange(of: filter) { _, _ in queue.stop() }
 
-                PlayAllBar(queue: queue, count: rows.count,
-                           countLabel: "\(rows.count) clips: \(filter.rawValue.lowercased())",
-                           items: { rows.map { ClipQueue.Item(id: $0.id, text: $0.text, url: BatchRunner.mp3URL(folder, $0.id)) } },
+                PlayAllBar(queue: queue, count: playable.count,
+                           countLabel: filter == .notMade ? "These words have no clip yet" : "\(playable.count) clips: \(filter.rawValue.lowercased())",
+                           items: { playable.map { ClipQueue.Item(id: $0.id, text: $0.text, url: BatchRunner.mp3URL(folder, $0.id)) } },
                            isMarked: { notes.wrong.contains($0) },
                            toggleMark: { toggleWrong($0) },
                            onStart: { player.stop() },
@@ -566,7 +613,8 @@ struct MacReviewView: View {
                     TableColumn("id", value: \.id).width(min: 70, ideal: 90)
                     TableColumn("Text", value: \.text)
                     TableColumn("Notes") { r in
-                        Text([notes.retried.contains(r.id) ? "retried" : nil,
+                        Text([finished.contains(r.id) ? nil : "not made yet",
+                              notes.retried.contains(r.id) ? "retried" : nil,
                               notes.tries[r.id].map { "tried again ×\($0)" },
                               notes.rerecorded.contains(r.id) ? "re-recorded" : nil,
                               notes.trimmed.contains(r.id) ? "trimmed" : nil].compactMap { $0 }.joined(separator: ", "))
@@ -583,6 +631,7 @@ struct MacReviewView: View {
                             Button { queue.stop(); player.stop(); trimming = r } label: { Image(systemName: "scissors") }
                                 .help("Trim this clip (cut static at the start or end)")
                         }
+                        .disabled(!finished.contains(r.id))
                         .buttonStyle(.borderless)
                     }
                     .width(56)
@@ -601,15 +650,17 @@ struct MacReviewView: View {
                 }
                 HStack {
                     Button { tryAgain() } label: {
-                        Label("Try again with new settings (\(wrongRows.count))", systemImage: "arrow.triangle.2.circlepath")
+                        Label(filter == .notMade ? "Try these again with new settings (\(actionRows.count))"
+                                                 : "Try again with new settings (\(actionRows.count))", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(wrongRows.isEmpty || runner.isRunning || engine.isBusy || voice == nil)
+                    .disabled(actionRows.isEmpty || runner.isRunning || engine.isBusy || voice == nil)
                     .help("Remake the marked words with OmniVoice using different settings each time. The old clips are kept in _replaced.")
-                    Button { queue.stop(); player.stop(); rerecording = true } label: {
-                        Label("Re-record by hand (\(wrongRows.count))…", systemImage: "mic.fill")
+                    Button { queue.stop(); player.stop(); rerecordRows = actionRows; rerecording = true } label: {
+                        Label(filter == .notMade ? "Record these by hand (\(actionRows.count))…"
+                                                 : "Re-record by hand (\(actionRows.count))…", systemImage: "mic.fill")
                     }
-                    .disabled(wrongRows.isEmpty || runner.isRunning)
+                    .disabled(actionRows.isEmpty || runner.isRunning)
                     if !notes.wrong.isEmpty {
                         Button("Clear all marks") {
                             notes = ReviewNotes.edit(folder) { $0.wrong.removeAll() }
@@ -635,7 +686,7 @@ struct MacReviewView: View {
             if let folder { MacTrimSheet(row: r, folder: folder) }
         }
         .sheet(isPresented: $rerecording, onDismiss: reload) {
-            if let folder { MacRerecordSheet(rows: wrongRows, folder: folder, voice: voice) }
+            if let folder { MacRerecordSheet(rows: rerecordRows, folder: folder, voice: voice) }
         }
     }
 
@@ -661,7 +712,7 @@ struct MacReviewView: View {
         var st = CloneEngine.Settings()
         st.language = language
         st.qualitySteps = steps
-        let todo = wrongRows
+        let todo = actionRows
         Task {
             await runner.tryAgain(todo, in: folder, voice: voice, settings: st, engine: engine)
             filter = .triedAgain
@@ -725,7 +776,7 @@ struct MacRerecordSheet: View {
                     Button { player.toggle(old) } label: {
                         Label(player.playingURL == old ? "Stop" : "Hear the current clip", systemImage: "speaker.wave.2")
                     }
-                    .disabled(recorder.isRecording)
+                    .disabled(recorder.isRecording || !FileManager.default.fileExists(atPath: old.path))
                     Spacer()
                     Button {
                         player.stop()
