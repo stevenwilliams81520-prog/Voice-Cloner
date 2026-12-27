@@ -534,6 +534,7 @@ struct MacReviewView: View {
     @State private var rerecordRows: [BatchList.Row] = []
     @State private var trimming: BatchList.Row?
     @State private var search = ""
+    @State private var selectedID: BatchList.Row.ID?
     @State private var error: String?
 
     enum Filter: String, CaseIterable, Identifiable {
@@ -603,38 +604,46 @@ struct MacReviewView: View {
                            onStart: { player.stop() },
                            onTrim: { id in trimming = list.rows.first { $0.id == id } })
 
-                Table(rows) {
-                    TableColumn("Wrong") { r in
-                        Toggle("", isOn: Binding(get: { notes.wrong.contains(r.id) }, set: { _ in toggleWrong(r.id) }))
-                            .toggleStyle(.checkbox)
-                            .labelsHidden()
-                    }
-                    .width(46)
-                    TableColumn("id", value: \.id).width(min: 70, ideal: 90)
-                    TableColumn("Text", value: \.text)
-                    TableColumn("Notes") { r in
-                        Text([finished.contains(r.id) ? nil : "not made yet",
-                              notes.retried.contains(r.id) ? "retried" : nil,
-                              notes.tries[r.id].map { "tried again ×\($0)" },
-                              notes.rerecorded.contains(r.id) ? "re-recorded" : nil,
-                              notes.trimmed.contains(r.id) ? "trimmed" : nil].compactMap { $0 }.joined(separator: ", "))
-                            .foregroundStyle(.secondary)
-                    }
-                    .width(min: 80, ideal: 130)
-                    TableColumn("") { r in
-                        let url = BatchRunner.mp3URL(folder, r.id)
-                        HStack(spacing: 12) {
-                            Button { queue.stop(); player.toggle(url) } label: {
-                                Image(systemName: player.playingURL == url ? "stop.fill" : "play.fill")
-                            }
-                            .help("Play")
-                            Button { queue.stop(); player.stop(); trimming = r } label: { Image(systemName: "scissors") }
-                                .help("Trim this clip (cut static at the start or end)")
+                // follows Play all: the word being spoken is highlighted and kept in the middle
+                ScrollViewReader { proxy in
+                    Table(rows, selection: $selectedID) {
+                        TableColumn("Wrong") { r in
+                            Toggle("", isOn: Binding(get: { notes.wrong.contains(r.id) }, set: { _ in toggleWrong(r.id) }))
+                                .toggleStyle(.checkbox)
+                                .labelsHidden()
                         }
-                        .disabled(!finished.contains(r.id))
-                        .buttonStyle(.borderless)
+                        .width(46)
+                        TableColumn("id", value: \.id).width(min: 70, ideal: 90)
+                        TableColumn("Text", value: \.text)
+                        TableColumn("Notes") { r in
+                            Text([finished.contains(r.id) ? nil : "not made yet",
+                                  notes.retried.contains(r.id) ? "retried" : nil,
+                                  notes.tries[r.id].map { "tried again ×\($0)" },
+                                  notes.rerecorded.contains(r.id) ? "re-recorded" : nil,
+                                  notes.trimmed.contains(r.id) ? "trimmed" : nil].compactMap { $0 }.joined(separator: ", "))
+                                .foregroundStyle(.secondary)
+                        }
+                        .width(min: 80, ideal: 130)
+                        TableColumn("") { r in
+                            let url = BatchRunner.mp3URL(folder, r.id)
+                            HStack(spacing: 12) {
+                                Button { queue.stop(); player.toggle(url) } label: {
+                                    Image(systemName: player.playingURL == url ? "stop.fill" : "play.fill")
+                                }
+                                .help("Play")
+                                Button { queue.stop(); player.stop(); trimming = r } label: { Image(systemName: "scissors") }
+                                    .help("Trim this clip (cut static at the start or end)")
+                            }
+                            .disabled(!finished.contains(r.id))
+                            .buttonStyle(.borderless)
+                        }
+                        .width(56)
                     }
-                    .width(56)
+                    .onChange(of: queue.current?.id) { _, id in
+                        guard let id else { return }
+                        selectedID = id
+                        withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                    }
                 }
 
                 if runner.isRunning {
