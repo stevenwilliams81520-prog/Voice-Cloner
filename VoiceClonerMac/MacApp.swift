@@ -538,7 +538,7 @@ struct MacReviewView: View {
     @State private var error: String?
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All finished", retried = "Retried (static)", wrong = "Marked wrong", triedAgain = "Tried again", rerecorded = "Re-recorded", notMade = "Not made"
+        case all = "All", retried = "Retried", wrong = "Marked wrong", lastBatch = "Last try again", triedAgain = "All tried again", rerecorded = "Re-recorded", notMade = "Not made"
         var id: String { rawValue }
     }
 
@@ -547,6 +547,7 @@ struct MacReviewView: View {
     private func matches(_ id: String, _ f: Filter) -> Bool {
         if f == .notMade { return !finished.contains(id) }
         if f == .wrong { return notes.wrong.contains(id) }
+        if f == .lastBatch { return lastBatchSet.contains(id) }
         guard finished.contains(id) else { return false }
         switch f {
         case .all: return true
@@ -554,9 +555,11 @@ struct MacReviewView: View {
         case .wrong: return notes.wrong.contains(id)
         case .triedAgain: return notes.tries[id] != nil
         case .rerecorded: return notes.rerecorded.contains(id)
-        case .notMade, .wrong: return false
+        case .notMade, .wrong, .lastBatch: return false
         }
     }
+    private var lastBatchSet: Set<String> { Set(notes.lastBatch) }
+
     private func matchesSearch(_ r: BatchList.Row) -> Bool {
         let q = search.trimmingCharacters(in: .whitespaces)
         return q.isEmpty || r.text.localizedStandardContains(q) || r.id.hasPrefix(q)
@@ -618,7 +621,7 @@ struct MacReviewView: View {
                         TableColumn("Notes") { r in
                             Text([finished.contains(r.id) ? nil : "not made yet",
                                   notes.retried.contains(r.id) ? "retried" : nil,
-                                  notes.tries[r.id].map { "tried again ×\($0)" },
+                                  notes.tries[r.id].map { "tried again ×\($0)" + (lastBatchSet.contains(r.id) ? " (last)" : "") },
                                   notes.rerecorded.contains(r.id) ? "re-recorded" : nil,
                                   notes.trimmed.contains(r.id) ? "trimmed" : nil].compactMap { $0 }.joined(separator: ", "))
                                 .foregroundStyle(.secondary)
@@ -724,7 +727,8 @@ struct MacReviewView: View {
         let todo = actionRows
         Task {
             await runner.tryAgain(todo, in: folder, voice: voice, settings: st, engine: engine)
-            filter = .triedAgain
+            reload()
+            filter = .lastBatch
         }
     }
 

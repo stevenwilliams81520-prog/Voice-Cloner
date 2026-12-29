@@ -184,6 +184,7 @@ final class BatchRunner: ObservableObject {
     func tryAgain(_ rows: [BatchList.Row], in folder: URL, voice: Voice, settings: CloneEngine.Settings,
                   engine: CloneEngine) async {
         guard !isRunning, !rows.isEmpty else { return }
+        ReviewNotes.edit(folder) { $0.lastBatch = rows.map(\.id) }
         total = rows.count; existing = 0; made = 0; failed = []; retried = 0
         genSeconds = 0; secondsPerClip = nil; recent = []; started = Date(); lastMessage = nil
         isRunning = true; stopRequested = false; isPaused = false
@@ -222,7 +223,7 @@ final class BatchRunner: ObservableObject {
                 note(Result(id: row.id, text: row.text, ok: false, seconds: 0, note: error.localizedDescription))
             }
         }
-        lastMessage = "Tried again: \(made) remade\(failed.isEmpty ? "" : ", \(failed.count) failed"). Listen to them under “Tried again”; tick any still wrong to try once more or re-record."
+        lastMessage = "Tried again: \(made) remade\(failed.isEmpty ? "" : ", \(failed.count) failed"). Listen to them under “Last try again”; tick any still wrong to try once more or re-record."
     }
 
     /// Moves an existing <id>.mp3 into _replaced (as "<id> 2.mp3" etc. if one is already there).
@@ -515,8 +516,10 @@ struct ReviewNotes: Codable, Equatable {
     var tries: [String: Int] = [:]
     /// Words whose clip was trimmed by hand.
     var trimmed: Set<String> = []
+    /// The words in the most recent Review "Try again", so they can be found and checked afterwards.
+    var lastBatch: [String] = []
 
-    enum CodingKeys: String, CodingKey { case retried, wrong, rerecorded, tries, trimmed }
+    enum CodingKeys: String, CodingKey { case retried, wrong, rerecorded, tries, trimmed, lastBatch }
     init() {}
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -525,6 +528,7 @@ struct ReviewNotes: Codable, Equatable {
         rerecorded = try c.decodeIfPresent(Set<String>.self, forKey: .rerecorded) ?? []
         tries = try c.decodeIfPresent([String: Int].self, forKey: .tries) ?? [:]
         trimmed = try c.decodeIfPresent(Set<String>.self, forKey: .trimmed) ?? []
+        lastBatch = try c.decodeIfPresent([String].self, forKey: .lastBatch) ?? []
     }
 
     static func url(_ folder: URL) -> URL { folder.appendingPathComponent("_review.json") }
